@@ -6,8 +6,11 @@ import { slideTree } from "./tree";
 let rendererPromise;
 const fontCache = new Map();
 
-function getRenderer() {
-  rendererPromise ??= init({ module_or_path: wasmUrl }).then(() => new Renderer());
+function getRenderer(assetOrigin) {
+  if (!rendererPromise) {
+    const resolvedWasm = assetOrigin ? new URL(wasmUrl, assetOrigin).href : wasmUrl;
+    rendererPromise = init({ module_or_path: resolvedWasm }).then(() => new Renderer());
+  }
   return rendererPromise;
 }
 
@@ -45,20 +48,21 @@ async function resolveTakumiFonts(fonts) {
 }
 
 self.onmessage = async (event) => {
-  const { id, doc, index, fonts, dpr } = event.data;
+  const { id, assetOrigin, doc, index, fonts, dpr } = event.data;
   try {
     const slide = doc.slides[index];
     if (!slide) throw new Error(`No slide at index ${index}`);
     const { w, h } = FORMATS[doc.format] || FORMATS["4:5"];
-    const [r, takumiFonts] = await Promise.all([getRenderer(), resolveTakumiFonts(fonts)]);
-    const bytes = r.render(slideTree(doc, slide), {
+    const [r, takumiFonts] = await Promise.all([getRenderer(assetOrigin), resolveTakumiFonts(fonts)]);
+    const bytes = await r.render(slideTree(doc, slide), {
       width: w,
       height: h,
       format: "png",
       fonts: takumiFonts,
       devicePixelRatio: dpr,
     });
-    const out = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    // Copy into a standalone ArrayBuffer before transferring so WASM memory is never detached.
+    const out = new Uint8Array(bytes);
     self.postMessage({ id, ok: true, bytes: out }, [out.buffer]);
   } catch (err) {
     self.postMessage({ id, ok: false, error: err?.message || "Render failed" });
