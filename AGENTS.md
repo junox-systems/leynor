@@ -1,6 +1,6 @@
 # AGENTS.md — Leynor
 
-Leynor: a private Django app that takes an idea to a rendered 9:16 Reel. Modular monolith. Single source of truth for architecture + conventions.
+Leynor: a private Django app structured as a three-layer system (**Intelligence → Creation → Distribution**) around Campaigns, including **Carousel Studio** (Instagram + LinkedIn) and a paused 9:16 Reel pipeline. Modular monolith. Single source of truth for architecture + conventions.
 
 ## Principles
 
@@ -39,12 +39,15 @@ apps/           # ALL backend code. Never at project root
   dashboard/    # /dashboard/ + /dashboard/activity/ — overview, activity payload
   orgs/         # orgs, memberships, RBAC roles (rbac.py), email invitations
   projects/     # Project: the workspace campaigns belong to
-  brands/       # Brand: the organization-level client a project works for
-  campaigns/    # Campaign brief + Unit/RouteGate bases + unit registry + adapters
-  instagram/    # Reel: Instagram's unit, its six-step route, its publisher
-  tiktok/       # TikTok unit, publisher stub (no client yet)
-  twitter/      # Tweet unit, publisher stub (no client yet)
-  linkedin/     # Post unit, publisher stub (no client yet)
+  brands/       # Brand: org-level client, Audience, BrandFont (max 3/brand)
+  campaigns/    # Campaign hub + legacy Unit/RouteGate bases + unit registry
+  intelligence/ # Layer 1: Evidence, StrategyBrief, Hypothesis
+  creation/     # Layer 2: Deliverable base, Carousel, Pydantic schemas, AI drafting, Studio payload
+  distribution/ # Layer 3: ChannelAccount, ChannelAdapter, Publication, Calendar, MetricSnapshot
+  instagram/    # Legacy Reel: 6-step route, publisher (paused)
+  tiktok/       # Dormant stub
+  twitter/      # Dormant stub
+  linkedin/     # Dormant stub
   text/         # text engine: schema-free drafting (pydantic-ai)
   image/        # image engine: procedural + waveform visuals
   video/        # video engine: ReelSpec, compose, encode, audio
@@ -59,7 +62,8 @@ frontend/src/
   css/site.css    # Basecoat style pack — all component visuals
   js/main.js      # htmx config, Stimulus boot, controller auto-register
   js/controllers/ # Stimulus (auto-registered)
-  js/svelte/      # islands: app/ (Sidebar), dashboard/ (Activity), instagram/ (RouteStatus)
+  js/carousel/    # Carousel Studio pure model/tree/Takumi WASM renderer
+  js/svelte/      # islands: app/ (Sidebar), dashboard/ (Activity), creation/ (CarouselStudio), instagram/ (RouteStatus)
 templates/
   base.html       # public pages
   base_app.html   # authed app shell (htmx-boosted)
@@ -74,27 +78,26 @@ dev/            # Docker dev env (Dockerfile, compose, supervisord)
 - Each app: `__init__.py`, `apps.py`, `models.py`, `admin.py`, `views.py`, `tests/`.
 - `core` = only truly universal code. Domain grows → own app.
 
-### Engines and channels
-Four layers, one direction: **channel app → engine → store/core**.
+### Layers, engines, and channels
+One direction: **layer/channel app → engine → store/core** (guarded by `tests/test_layering.py`).
 
 | Layer | Apps | Rule |
 |---|---|---|
-| Channel | `instagram`, `tiktok`, `twitter`, `linkedin` | owns its unit model, its route, its publisher; only `instagram` has a route and a UI |
-| Engine | `text`, `image`, `video` | knows no platform, takes plain data |
+| Intelligence | `intelligence` | `Evidence`, `StrategyBrief`, `Hypothesis`; may import `projects`, `brands`, `campaigns` |
+| Creation | `creation` | `Deliverable` (abstract) → `Carousel`; AI drafting (`text`, `ai`); no channel adapters |
+| Distribution | `distribution` | `ChannelAccount`, `ChannelAdapter` (`InstagramAdapter`, `LinkedInAdapter`), `Publication`, `MetricSnapshot`, Calendar |
+| Legacy Channel | `instagram` (+ dormant `tiktok`, `twitter`, `linkedin`) | paused Reel 6-step route (`Unit`, `RouteGate`) |
+| Engine | `text`, `image`, `video` | knows no platform, imports no ORM models |
 | Store | `runs` | artifact bytes by key |
-| Container | `projects`, `campaigns` | hierarchy only, no channel imports |
+| Container | `projects`, `campaigns`, `brands` | hierarchy only, no layer/channel imports |
 
-- Hierarchy: `Organization → Project → Campaign → channel unit`, with `Brand` beside projects as an optional client reference. A Reel is Instagram's unit; later channels add sibling units under the same campaign.
-- `Brand → Audience` is the people the work is for: name, description, wants, barrier, one primary per brand. Campaigns reference a brand audience; they never retype it (`docs/adr/0001-an-audience-belongs-to-the-brand.md`).
-- `campaigns.registry` (`UNITS`, `PUBLISHERS`, `UNIT_URLS`) is how campaigns and the dashboard find units. A new channel = one app + one dict entry, no edits elsewhere.
-- `campaigns.models.Unit` and `campaigns.routes.RouteGate` are abstract bases. Each channel subclasses them with its own unit FK, step choices and unique constraint.
-- `Unit` carries `title`, `prompt`, and an outcome `goal` (`saves`/`shares`/`follows`); `Campaign.goal` is free prose, a different field with a different meaning (`docs/adr/0002-the-unit-owns-its-prompt-and-goal.md`). A `Reel` adds a derived `slug` (60-180s `target_seconds`); the slug is the render key and is never typed (`docs/adr/0003-slug-is-derived-not-typed.md`).
-- `Unit.organization` resolves through the campaign. RBAC reads that attribute (`rbac._organization_of`); without it every unit page is denied.
-- `text.services.draft(brief, model=..., instructions=...)` is schema-free; `text.services.structured(brief, output_type=..., model=...)` returns the caller's pydantic type (the schema lives in the channel). Engines never pick a model: the channel asks `apps.ai.services.llm(purpose)` and passes it in. `image.services.generate(slug, scenes, store)` reads only labels. `video` accepts a `ReelSpec` and returns an mp4.
-- Engines never import a channel app or an ORM model. A channel may import the store (`runs`) for its artifacts. Channel apps never import each other. Campaigns never import a channel app or the brands app: reach audiences through `project.brand` (guarded by `tests/test_layering.py`).
-- Reel flow: idea → `ReelPitch` (rounds of three concepts, `tasks.pitch`) → a pick creates the `Reel` with Spark decided → `tasks.advance` runs one step per task, auto-passes steps whose checks hold, and stops at Board, Print or a failure. Voice and Print run on the heavy cluster (`<APP_SLUG>-heavy`); every enqueue names its cluster. Step output lives on `ReelGate.output`; artifacts in `Reel.store()`: an `ArtifactStore` over `STORAGES["artifacts"]` (own private S3 bucket via `APP_ARTIFACT_*`, never the media bucket: SeaweedFS service `s3` in dev compose and CI smoke, AWS or any S3 in prod; `InMemoryStorage` in tests), streamed by `reel_media`, deleted with the reel. Prod startup only checks the bucket (`artifact_bucket`); dev and smoke pass `--create`. Each step records file sha256s; Print refuses inputs that changed.
-- AI config (`apps/ai`, admin → AI): `Provider` (OpenAI-compatible URL or a pydantic-ai provider, encrypted `api_key` via `APP_SECRETS_KEY`) → `Model` (kind llm/image/video/embedding) → `Assignment` (purpose → model + optional fallback). Purposes live in `ai.registry.PURPOSES`; a purpose without its own assignment uses `default.<kind>`. A new job = one `PURPOSES` entry.
-- Publishing settings: `INSTAGRAM_ACCOUNT_ID`, `INSTAGRAM_ACCESS_TOKEN`, `PUBLIC_MEDIA_BASE_URL`. Empty means `PublishUnavailable`, never a fake success.
+- Hierarchy: `Organization → Project → Campaign` (with `Brand → Audience` + `BrandFont` beside projects). `Evidence` and `ChannelAccount` carry direct `organization` FKs; campaign children resolve `.organization` through `campaign.organization`.
+- `Deliverable` (`apps/creation/models.py`) is abstract; concrete formats (`Carousel`, future `Thread`/`StaticPost`) subclass it with their own fields. Pydantic (`apps/creation/schemas.py`: `CarouselDoc`, `CarouselDraft`) is the **single schema source of truth** — never duplicate validation in JS (`zod` is not used).
+- `BrandFont` (`apps/brands/models.py`) stores `.woff2`/`.ttf`/`.otf` in Django `STORAGES["default"]` (max 3 per brand) and feeds URLs to `CarouselStudio` (`takumi-js` WASM).
+- `ChannelAdapter` (`apps/distribution/adapters.py`) exposes uniform `validate_account`, `publish`, `fetch_metrics` methods across `InstagramAdapter` and `LinkedInAdapter`; unconfigured accounts/transports raise `PublishUnavailable`.
+- `Brand → Audience` is the people the work is for: name, description, wants, barrier, one primary per brand (`docs/adr/0001-an-audience-belongs-to-the-brand.md`).
+- `text.services.draft(...)` and `text.services.structured(...)` take `model=apps.ai.services.llm(purpose)`. Purposes live in `ai.registry.PURPOSES` (including `"carousel.draft"`).
+- Legacy Reel flow (`apps/instagram`, paused): `ReelPitch` → `Reel` (`slug`, 60–180s `target_seconds`) → 6 `RouteGate`s (`Spark`..`Print`) → `ArtifactStore` (`STORAGES["artifacts"]`).
 
 ### Models
 - All inherit `apps.core.models.BaseModel`: UUID v7 `id`, `created_at`, `updated_at`.
@@ -305,7 +308,7 @@ view.get_context_data() ──────────────────�
 2. `{# #}` single-line only. Multi-line leaks as text → closes `<head>` early. Use `{% comment %}`. `{% extends %}` must be first tag.
 3. Never hand-build JSON into HTML attr (`&quot;`, apostrophes break quoting, injection). Use `json_script`.
 4. No secrets / raw audit values in payloads. `LogEntry.changes` holds password hashes; `activity_payload` sends field *names* only.
-5. Islands fetch GET only. No CSRF token exposed to JS yet → POST needs that solved first.
+5. Islands use GET for polling/refresh; authenticated JSON mutations (e.g. `CarouselDocController` `PATCH`) must use `DjangoSessionSyncAuth` + `X-CSRFToken` from the `csrftoken` cookie (`credentials: "same-origin"`).
 6. Icon *names* through JSON, not markup. Components map names from closed constant table.
 7. Pre-first-paint behavior = blocking inline script in `base.html`, never Stimulus.
 8. No component CSS. Basecoat styles `.card`, `.sidebar`, `.alert`, `.empty`, `.btn`, `.field`… via class + `data-*` (`class="btn" data-variant="outline" data-size="sm"`), used through Cotton components. Respect structure: `.sidebar + *` applies content margin → content wrapper stays sidebar's immediate next sibling.
@@ -337,7 +340,7 @@ view.get_context_data() ──────────────────�
 
 ## Dev
 
-Docker (`dev/docker-compose.dev.yml`): `db` = `paradedb/paradedb:0.26.2-pg18`; `app` = Django + Vite + qcluster under supervisord (waits db health → deps → migrate); `clickstack` = OTEL UI `:8080` (`just dev` only). Media local in dev, S3 in prod.
+Docker (`dev/docker-compose.dev.yml`): `db` = `paradedb/paradedb:0.28.0-pg18`; `app` = Django + Vite + qcluster under supervisord (waits db health → deps → migrate); `s3` = SeaweedFS (`artifacts` bucket); `clickstack` = OTEL UI `:8080` (`just dev` only). Media local in dev, S3 in prod.
 
 ```bash
 just dev            # all services (alias dev-up); just dev-slim = no analytics
