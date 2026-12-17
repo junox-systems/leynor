@@ -171,7 +171,17 @@ class AppNavTests(TestCase):
         # The product's screens.
         self.assertEqual(
             groups["Application"],
-            ["Dashboard", "Projects", "Campaigns", "Reels", "Brands"],
+            [
+                "Dashboard",
+                "Intelligence",
+                "Projects",
+                "Campaigns",
+                "Creation",
+                "Distribution",
+                "Calendar",
+                "Reels",
+                "Brands",
+            ],
         )
         # Everything that changes who you are or who you belong to.
         self.assertEqual(
