@@ -3,7 +3,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 
-from apps.brands.models import Audience, Brand
+from apps.brands.models import Audience, Brand, BrandFont
 
 
 class BrandForm(forms.ModelForm):
@@ -69,3 +69,27 @@ class AudienceForm(forms.ModelForm):
         if commit:
             audience.save()
         return audience
+
+
+class BrandFontForm(forms.ModelForm):
+    class Meta:
+        model = BrandFont
+        fields = ["name", "family", "style", "file"]
+
+    def __init__(self, *args, organization=None, brand=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.organization = organization
+        self.brand = brand
+        if organization is not None:
+            self.instance.organization = organization
+        if brand is not None:
+            self.instance.brand = brand
+
+    def save(self, commit=True):
+        font = super().save(commit=False)
+        font.organization = self.organization
+        font.brand = self.brand
+        if commit:
+            font.full_clean()
+            font.save()
+        return font

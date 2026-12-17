@@ -65,5 +65,39 @@
             <c-btn type="submit">Add audience</c-btn>
         </c-form>
     </c-card>
+
+    <section class="space-y-3" aria-labelledby="fonts-title">
+        <div class="flex items-center justify-between">
+            <h3 id="fonts-title" class="text-sm font-semibold">Brand fonts ({{ fonts|length }}/3)</h3>
+        </div>
+        {% if fonts %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for font in fonts %}
+                    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div>
+                            <span class="text-sm font-medium">{{ font.name }}</span>
+                            <span class="text-muted-foreground text-xs">· {{ font.family }} ({{ font.get_style_display }})</span>
+                        </div>
+                        <c-form action="{% url 'brand_font_delete' brand.pk font.pk %}">
+                            <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
+                        </c-form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No custom fonts uploaded. Carousel Studio uses default bundled fonts.</p>
+        {% endif %}
+    </section>
+
+    {% if fonts|length < 3 %}
+        <c-card title="Upload brand font"
+                description="Up to 3 fonts per brand (.woff2, .ttf, .otf). Stored in Django's configured media storage.">
+            <c-form enctype="multipart/form-data">
+                <input type="hidden" name="action" value="font">
+                <c-fields :form="font_form" />
+                <c-btn type="submit">Upload font</c-btn>
+            </c-form>
+        </c-card>
+    {% endif %}
 </div>
 {% endblock %}
