@@ -64,3 +64,4 @@ var/
 
 # pnpm store created by the dev container
 .pnpm-store/
+media/
