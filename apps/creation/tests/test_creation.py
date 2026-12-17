@@ -107,15 +107,23 @@ def test_draft_carousel_uses_intelligence_and_updates_doc(monkeypatch, creation_
     )
     captured = {}
 
-    def fake_structured(brief, *, output_type, model, instructions):
+    def fake_structured(brief, *, output_type, model, instructions, model_settings=None):
         captured["brief"] = brief
+        captured["model"] = model
+        captured["model_settings"] = model_settings
         return fake_draft
 
     monkeypatch.setattr("apps.creation.services.structured", fake_structured)
-    monkeypatch.setattr("apps.creation.services.llm", lambda purpose: "fake-model")
+    monkeypatch.setattr(
+        "apps.creation.services.llm",
+        lambda purpose, session=None: ("fake-model", {"temperature": 0.4}),
+    )
 
     draft_carousel(carousel)
     carousel.refresh_from_db()
+
+    assert captured["model"] == "fake-model"
+    assert captured["model_settings"] == {"temperature": 0.4}
 
     assert "Too many generic tips" in captured["brief"]
     assert "If we publish framework carousels" in captured["brief"]

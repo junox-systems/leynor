@@ -101,14 +101,20 @@ def draft_to_doc(
     ).model_dump()
 
 
-def draft_carousel(carousel: Carousel, *, model=None) -> Carousel:
+def draft_carousel(carousel: Carousel, *, model=None, model_settings=None) -> Carousel:
     """Draft slide strategy, copy, caption, and hashtags using campaign intelligence."""
-    active_model = model if model is not None else llm("carousel.draft")
+    if model is None:
+        active_model, active_settings = llm(
+            "carousel.draft", session=str(carousel.pk)
+        )
+    else:
+        active_model, active_settings = model, model_settings
     draft = structured(
         _build_brief(carousel),
         output_type=CarouselDraft,
         model=active_model,
         instructions=CAROUSEL_INSTRUCTIONS,
+        model_settings=active_settings,
     )
     existing_theme = (carousel.doc or {}).get("theme")
     carousel.doc = draft_to_doc(

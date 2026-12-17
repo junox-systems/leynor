@@ -10,6 +10,7 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from pydantic_ai.models.openai import OpenAIChatModelSettings
 from pydantic_ai.settings import ModelSettings
 
 from apps.ai.fields import EncryptedTextField
@@ -50,7 +51,11 @@ PROVIDER_KINDS = [
     ("litellm", "LiteLLM"),
 ]
 
-SETTING_KEYS = frozenset(ModelSettings.__annotations__)
+SETTING_KEYS = (
+    frozenset(ModelSettings.__annotations__)
+    | frozenset(OpenAIChatModelSettings.__annotations__)
+    | frozenset({"reasoning_effort"})
+)
 
 
 def provider_class(kind: str):

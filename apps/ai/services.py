@@ -91,6 +91,13 @@ def _with_headers(cls, instance, options: dict, headers: dict):
     raise NoModel(f"{cls.__name__} cannot send extra headers.")
 
 
+def _model_settings(model) -> dict:
+    raw = dict(model.settings)
+    if "reasoning_effort" in raw:
+        raw.setdefault("openai_reasoning_effort", raw.pop("reasoning_effort"))
+    return raw
+
+
 def llm(purpose: str, session: str | None = None):
     """(pydantic-ai model, model settings) for a language-model job.
 
@@ -105,7 +112,7 @@ def llm(purpose: str, session: str | None = None):
         from pydantic_ai.models.fallback import FallbackModel
 
         built = FallbackModel(built, build(assignment.fallback, session))
-    return built, dict(assignment.model.settings)
+    return built, _model_settings(assignment.model)
 
 
 def test(model) -> tuple[bool, str]:
@@ -114,7 +121,7 @@ def test(model) -> tuple[bool, str]:
 
     started = time.monotonic()
     try:
-        reply = Agent(build(model), model_settings=dict(model.settings)).run_sync(
+        reply = Agent(build(model), model_settings=_model_settings(model)).run_sync(
             "Reply with the single word OK."
         )
     except Exception as exc:

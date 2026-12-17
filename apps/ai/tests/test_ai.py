@@ -65,6 +65,13 @@ class ValidationTests(TestCase):
         with pytest.raises(ValidationError, match="warmth"):
             row.full_clean()
 
+    def test_reasoning_effort_setting_accepted_and_normalized(self):
+        p = provider()
+        row = model(p)
+        row.settings = {"reasoning_effort": "low"}
+        row.full_clean()
+        assert services._model_settings(row) == {"openai_reasoning_effort": "low"}
+
     def test_an_assignment_needs_the_jobs_kind_and_an_enabled_model(self):
         on = provider()
         image = model(on, name="flux", kind="image")
