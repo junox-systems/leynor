@@ -63,7 +63,7 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
     """Parse & chunk a ContextSource via xberg into (heading, content, signal_score)."""
     config = xberg.ExtractionConfig(
         output_format="markdown",
-        chunking=xberg.ChunkingConfig(max_characters=1200, overlap=150),
+        chunking=xberg.ChunkingConfig(max_characters=2800, overlap=150),
     )
     if source.file:
         name = Path(source.file.name).name

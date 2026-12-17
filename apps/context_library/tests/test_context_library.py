@@ -122,7 +122,7 @@ def test_context_pack_diversity_and_prompt_blocks(ctx_env):
 def test_context_library_views_and_tenancy(client, ctx_env):
     client.force_login(ctx_env["user"])
     res = client.post(
-        reverse("context_library"),
+        reverse("context_library_new"),
         {
             "name": "Brand Strategy",
             "role": ContextRole.SYNTHESIZER,
@@ -134,15 +134,28 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     lib = ContextLibrary.objects.get(name="Brand Strategy")
 
     detail_url = reverse("context_library_detail", args=[lib.pk])
+    # Blank title infers from uploaded filename, and user can rename later
     ing_res = client.post(
         detail_url,
         {
-            "title": "Positioning",
-            "body": "# Positioning\n\nBe different from category defaults, not just louder.",
+            "file": SimpleUploadedFile(
+                "No-Bullshit-Strategy.md",
+                b"# Differentiation\n\nBe different from category defaults, not just louder.",
+            ),
         },
     )
     assert ing_res.status_code == 302
     assert lib.sources.count() == 1
+    src = lib.sources.first()
+    assert src.title == "No Bullshit Strategy"
+
+    rename_res = client.post(
+        reverse("context_source_rename", args=[lib.pk, src.pk]),
+        {"title": "Positioning Playbook"},
+    )
+    assert rename_res.status_code == 302
+    src.refresh_from_db()
+    assert src.title == "Positioning Playbook"
 
     # Cross-org library returns 404
     other_lib = ContextLibrary.objects.create(

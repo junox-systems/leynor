@@ -30,20 +30,14 @@ def _library(request, pk):
 
 
 @login_required
-@require_http_methods(["GET", "POST"])
 def library_index(request):
     org = _organization(request)
     if org is None:
         return render(
             request,
             "context_library/index.html",
-            {"libraries": ContextLibrary.objects.none(), "form": None},
+            {"libraries": ContextLibrary.objects.none()},
         )
-    form = ContextLibraryForm(request.POST or None, organization=org)
-    if request.method == "POST" and form.is_valid():
-        lib = form.save()
-        messages.success(request, f"Created library '{lib.name}'.")
-        return redirect("context_library_detail", pk=lib.pk)
 
     role = request.GET.get("role", "").strip()
     q = request.GET.get("q", "").strip()
@@ -68,13 +62,27 @@ def library_index(request):
         "context_library/index.html",
         {
             "libraries": libraries,
-            "form": form,
             "roles": ContextRole.choices,
             "active_role": role,
             "query": q,
             "search_hits": search_hits,
         },
     )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def library_new(request):
+    org = _organization(request)
+    if org is None:
+        messages.info(request, "Create an organization first.")
+        return redirect("orgs")
+    form = ContextLibraryForm(request.POST or None, organization=org)
+    if request.method == "POST" and form.is_valid():
+        lib = form.save()
+        messages.success(request, f"Created library '{lib.name}'.")
+        return redirect("context_library_detail", pk=lib.pk)
+    return render(request, "context_library/new.html", {"form": form})
 
 
 @login_required
@@ -103,6 +111,19 @@ def library_detail(request, pk):
             "form": form,
         },
     )
+
+
+@login_required
+@require_http_methods(["POST"])
+def source_rename(request, pk, source_pk):
+    library = _library(request, pk)
+    source = get_object_or_404(ContextSource, pk=source_pk, library=library)
+    title = request.POST.get("title", "").strip()[:160]
+    if title:
+        source.title = title
+        source.save(update_fields=["title", "updated_at"])
+        messages.success(request, f"Renamed source to '{source.title}'.")
+    return redirect("context_library_detail", pk=library.pk)
 
 
 @login_required

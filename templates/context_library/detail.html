@@ -35,8 +35,11 @@
             <ul class="divide-border divide-y rounded-lg border">
                 {% for src in sources %}
                     <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                        <div>
-                            <span class="text-sm font-medium">{{ src.title }}</span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <c-form action="{% url 'context_source_rename' library.pk src.pk %}" class="flex items-center gap-2">
+                                <input type="text" name="title" value="{{ src.title }}" class="input w-64" aria-label="Source title">
+                                <c-btn type="submit" variant="ghost" size="sm">Rename</c-btn>
+                            </c-form>
                             <span class="text-muted-foreground text-xs">· {{ src.chunk_count }} chunks</span>
                         </div>
                         <c-form action="{% url 'context_source_delete' library.pk src.pk %}">

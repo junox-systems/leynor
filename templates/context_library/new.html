@@ -1,0 +1,17 @@
+{% extends "base_app.html" %}
+
+{% block title %}New Context Library — {{ app_name }}{% endblock %}
+{% block page_title %}New Context Library{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <c-breadcrumb back="Context Library" back_url="{% url 'context_library' %}" current="New library" />
+
+    <c-card title="New Context Library" description="Choose Synthesizer (How) or Content (What). Brand and campaign scopes are optional.">
+        <c-form>
+            <c-fields :form="form" />
+            <c-btn type="submit">Create library</c-btn>
+        </c-form>
+    </c-card>
+</div>
+{% endblock %}

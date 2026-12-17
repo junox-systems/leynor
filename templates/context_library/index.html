@@ -12,6 +12,7 @@
                 <strong>Synthesizer (How)</strong> guides voice &amp; strategy; <strong>Content (What)</strong> supplies facts &amp; source material.
             </p>
         </div>
+        <c-btn href="{% url 'context_library_new' %}">New library</c-btn>
     </header>
 
     <c-card title="Search &amp; Filter">
@@ -47,15 +48,6 @@
                 {% endfor %}
             </ul>
         </section>
-    {% endif %}
-
-    {% if form %}
-        <c-card title="New Context Library">
-            <c-form>
-                <c-fields :form="form" />
-                <c-btn type="submit">Create library</c-btn>
-            </c-form>
-        </c-card>
     {% endif %}
 
     <section class="space-y-3" aria-labelledby="libs-title">

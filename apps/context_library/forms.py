@@ -1,10 +1,12 @@
+from pathlib import Path
+
 from django import forms
 from django.core.exceptions import ValidationError
 
 from apps.brands.models import Brand
 from apps.campaigns.models import Campaign
 
-from .ingest import ingest_source
+from .ingest import _extract_heading, ingest_source
 from .models import ContextLibrary, ContextSource
 
 
@@ -27,7 +29,11 @@ class ContextLibraryForm(forms.ModelForm):
             self.fields["brand"].queryset = Brand.objects.none()
             self.fields["campaign"].queryset = Campaign.objects.none()
         self.fields["brand"].required = False
+        self.fields["brand"].empty_label = "Optional — all brands (org-wide)"
+        self.fields["brand"].help_text = "Leave blank to apply across every brand."
         self.fields["campaign"].required = False
+        self.fields["campaign"].empty_label = "Optional — all campaigns"
+        self.fields["campaign"].help_text = "Leave blank to apply across every campaign."
 
     def save(self, commit=True):
         obj = super().save(commit=False)
@@ -39,6 +45,11 @@ class ContextLibraryForm(forms.ModelForm):
 
 
 class ContextSourceForm(forms.ModelForm):
+    title = forms.CharField(
+        max_length=160,
+        required=False,
+        help_text="Optional. Leave blank to infer from the uploaded filename or first heading.",
+    )
     source_url = forms.URLField(required=False, assume_scheme="https")
 
     class Meta:
@@ -56,9 +67,20 @@ class ContextSourceForm(forms.ModelForm):
             raise ValidationError("Provide pasted text/markdown or upload a file.")
         return cleaned
 
+    def _infer_title(self, obj) -> str:
+        if obj.file:
+            stem = Path(obj.file.name).stem.replace("-", " ").replace("_", " ").strip()
+            if stem:
+                return stem[:160]
+        heading = _extract_heading(obj.body or "")
+        if heading:
+            return heading[:160]
+        return "Untitled source"
+
     def save(self, commit=True):
         obj = super().save(commit=False)
         obj.library = self.library
+        obj.title = (self.cleaned_data.get("title") or "").strip() or self._infer_title(obj)
         if commit:
             obj.save()
             ingest_source(obj)

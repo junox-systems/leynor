@@ -4,7 +4,13 @@ from . import views
 
 urlpatterns = [
     path("", views.library_index, name="context_library"),
+    path("new/", views.library_new, name="context_library_new"),
     path("<uuid:pk>/", views.library_detail, name="context_library_detail"),
+    path(
+        "<uuid:pk>/sources/<uuid:source_pk>/rename/",
+        views.source_rename,
+        name="context_source_rename",
+    ),
     path(
         "<uuid:pk>/sources/<uuid:source_pk>/delete/",
         views.source_delete,
