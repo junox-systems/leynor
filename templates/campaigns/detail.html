@@ -20,7 +20,11 @@
                 <p class="text-muted-foreground mt-2 max-w-prose text-sm text-pretty">{{ campaign.audience.description }}</p>
             {% endif %}
         </div>
-        <c-btn href="{% url 'reel_new' campaign.pk %}">New reel from an idea</c-btn>
+        <div class="flex flex-wrap gap-2">
+            <c-btn href="{% url 'campaign_strategy' campaign.pk %}" variant="outline">Strategy</c-btn>
+            <c-btn href="{% url 'carousel_new' campaign.pk %}">New carousel</c-btn>
+            <c-btn href="{% url 'reel_new' campaign.pk %}" variant="outline">New reel from an idea</c-btn>
+        </div>
     </header>
 
     <section class="space-y-3" aria-labelledby="outputs-title">
@@ -55,7 +59,11 @@
             <c-empty title="No outputs yet"
                      description="Start with an idea. A reel runs Spark, Hook, Board, Look, Voice, Print, and stops only for your pick, the storyboard and the cut.">
                 <c-slot name="icon"><c-icon.film /></c-slot>
-                <c-btn href="{% url 'reel_new' campaign.pk %}">New reel from an idea</c-btn>
+                <div class="flex flex-wrap gap-2">
+            <c-btn href="{% url 'campaign_strategy' campaign.pk %}" variant="outline">Strategy</c-btn>
+            <c-btn href="{% url 'carousel_new' campaign.pk %}">New carousel</c-btn>
+            <c-btn href="{% url 'reel_new' campaign.pk %}" variant="outline">New reel from an idea</c-btn>
+        </div>
             </c-empty>
         {% endif %}
     </section>

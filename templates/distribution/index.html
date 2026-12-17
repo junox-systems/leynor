@@ -1,0 +1,56 @@
+{% extends "base_app.html" %}
+
+{% block title %}Distribution — {{ app_name }}{% endblock %}
+{% block page_title %}Distribution{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <header class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Distribution</h2>
+            <p class="text-muted-foreground mt-1 text-sm">Connected channel accounts and scheduled deliverables.</p>
+        </div>
+        <c-btn href="{% url 'distribution_calendar' %}" variant="outline">Calendar</c-btn>
+    </header>
+
+    {% if account_form %}
+        <div class="grid gap-6 lg:grid-cols-2">
+            <c-card title="Connect channel account" description="Instagram or LinkedIn account credentials.">
+                <c-form>
+                    <input type="hidden" name="action" value="account">
+                    <c-fields :form="account_form" />
+                    <c-btn type="submit">Connect account</c-btn>
+                </c-form>
+            </c-card>
+
+            <c-card title="Schedule deliverable" description="Queue a carousel for publishing.">
+                <c-form>
+                    <input type="hidden" name="action" value="schedule">
+                    <c-fields :form="schedule_form" />
+                    <c-btn type="submit">Schedule</c-btn>
+                </c-form>
+            </c-card>
+        </div>
+    {% endif %}
+
+    <section class="space-y-3" aria-labelledby="accounts-title">
+        <h3 id="accounts-title" class="text-sm font-semibold">Connected accounts</h3>
+        {% if accounts %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for acc in accounts %}
+                    <li class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                        <div class="flex items-center gap-2">
+                            <c-badge variant="outline">{{ acc.get_platform_display }}</c-badge>
+                            <span class="text-sm font-medium">{{ acc.label }}</span>
+                            {% if acc.handle %}<span class="text-muted-foreground text-xs">{{ acc.handle }}</span>{% endif %}
+                        </div>
+                        {% if acc.brand %}<span class="text-muted-foreground text-xs">{{ acc.brand.name }}</span>{% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No channel accounts connected yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

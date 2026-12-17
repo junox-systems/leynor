@@ -1,0 +1,63 @@
+{% extends "base_app.html" %}
+
+{% block title %}Calendar — Distribution — {{ app_name }}{% endblock %}
+{% block page_title %}Distribution Calendar{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <header class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Schedule Calendar</h2>
+            <p class="text-muted-foreground mt-1 text-sm">All scheduled and published deliverables across channels.</p>
+        </div>
+        <c-btn href="{% url 'distribution' %}" variant="outline">Accounts &amp; Schedule</c-btn>
+    </header>
+
+    <c-card title="Filters">
+        <form method="get"
+              action="{% url 'distribution_calendar' %}"
+              hx-get="{% url 'distribution_calendar' %}"
+              hx-target="#calendar-grid"
+              hx-push-url="true"
+              hx-trigger="change, submit"
+              class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <select name="platform" class="select" aria-label="Platform">
+                <option value="">All platforms</option>
+                {% for val, label in platforms %}
+                    <option value="{{ val }}" {% if filters.platform == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+
+            <select name="brand" class="select" aria-label="Brand">
+                <option value="">All brands</option>
+                {% for b in brands %}
+                    <option value="{{ b.pk }}" {% if filters.brand == b.pk|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>
+                {% endfor %}
+            </select>
+
+            <select name="campaign" class="select" aria-label="Campaign">
+                <option value="">All campaigns</option>
+                {% for c in campaigns %}
+                    <option value="{{ c.pk }}" {% if filters.campaign == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.title }}</option>
+                {% endfor %}
+            </select>
+
+            <select name="status" class="select" aria-label="Status">
+                <option value="">All statuses</option>
+                {% for val, label in statuses %}
+                    <option value="{{ val }}" {% if filters.status == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+
+            <div class="flex gap-2">
+                <input type="month" name="month" value="{{ filters.month }}" class="input" aria-label="Month">
+                <c-btn type="submit" variant="outline" size="sm">Filter</c-btn>
+            </div>
+        </form>
+    </c-card>
+
+    <div id="calendar-grid">
+        {% include "distribution/_calendar_grid.html" %}
+    </div>
+</div>
+{% endblock %}

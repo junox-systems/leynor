@@ -44,8 +44,12 @@ def _groups(is_staff):
             "label": "Application",
             "items": [
                 _item("Dashboard", "dashboard", "dashboard"),
+                _item("Intelligence", "intelligence", "activity"),
                 _item("Projects", "projects", "folder"),
                 _item("Campaigns", "campaigns", "megaphone"),
+                _item("Creation", "creation", "film"),
+                _item("Distribution", "distribution", "link"),
+                _item("Calendar", "distribution_calendar", "activity"),
                 _item("Reels", "reels", "film"),
                 _item("Brands", "brands", "tag"),
             ],

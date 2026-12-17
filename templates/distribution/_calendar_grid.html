@@ -1,0 +1,36 @@
+{% if grouped_days %}
+    <div class="space-y-4">
+        {% for day, items in grouped_days.items %}
+            <c-card title="{{ day }}">
+                <ul class="divide-border divide-y">
+                    {% for pub in items %}
+                        <li class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                            <div class="space-y-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <c-badge variant="outline">{{ pub.account.get_platform_display }}</c-badge>
+                                    <c-badge variant="secondary">{{ pub.get_status_display }}</c-badge>
+                                    <span class="text-sm font-medium">
+                                        {% if pub.carousel %}
+                                            <a href="{% url 'carousel_studio' pub.carousel_id %}" class="underline-offset-4 hover:underline">
+                                                {{ pub.carousel.title }}
+                                            </a>
+                                        {% else %}
+                                            {{ pub.campaign.title }}
+                                        {% endif %}
+                                    </span>
+                                </div>
+                                <p class="text-muted-foreground text-xs">
+                                    {{ pub.account.label }}
+                                    {% if pub.scheduled_for %} · {{ pub.scheduled_for|date:"H:i" }}{% endif %}
+                                    · {{ pub.campaign.title }}
+                                </p>
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </c-card>
+        {% endfor %}
+    </div>
+{% else %}
+    <p class="text-muted-foreground text-sm">No scheduled deliverables match the current filters.</p>
+{% endif %}
