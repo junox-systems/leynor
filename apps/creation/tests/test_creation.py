@@ -166,6 +166,12 @@ def test_carousel_views_and_dmr_patch(client, creation_env):
     studio_res = client.get(reverse("carousel_studio", args=[carousel.pk]))
     assert studio_res.status_code == 200
 
+    campaign_res = client.get(
+        reverse("campaign_detail", args=[creation_env["campaign"].pk])
+    )
+    assert campaign_res.status_code == 200
+    assert b"My Carousel" in campaign_res.content
+
     # Cross-org DMR PATCH returns 404
     other_url = reverse("api-carousel-doc", args=[creation_env["other_carousel"].pk])
     res_404 = client.patch(

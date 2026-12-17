@@ -44,11 +44,17 @@ def campaign_list(request):
 
 @login_required
 def campaign_detail(request, pk):
+    from apps.campaigns.registry import deliverables
+
     campaign = _campaign(request, pk)
     return render(
         request,
         "campaigns/detail.html",
-        {"campaign": campaign, "units": campaign.units()},
+        {
+            "campaign": campaign,
+            "deliverables": deliverables(campaign),
+            "units": campaign.units(),
+        },
     )
 
 

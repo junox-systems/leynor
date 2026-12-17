@@ -28,9 +28,25 @@
     </header>
 
     <section class="space-y-3" aria-labelledby="outputs-title">
-        <h3 id="outputs-title" class="text-sm font-semibold">Outputs</h3>
-        {% if units %}
+        <h3 id="outputs-title" class="text-sm font-semibold">Deliverables &amp; Outputs</h3>
+        {% if deliverables or units %}
             <ul class="divide-border divide-y rounded-lg border">
+                {% for row in deliverables %}
+                    {% with item=row.deliverable %}
+                        <li class="flex flex-wrap items-center gap-3 px-4 py-3">
+                            <c-badge variant="outline">{{ row.kind|capfirst }}</c-badge>
+                            <c-badge variant="secondary">{{ item.get_status_display }}</c-badge>
+                            <div class="min-w-0 flex-1">
+                                <a href="{{ row.url }}"
+                                   class="font-medium underline-offset-4 hover:underline">{{ item.title }}</a>
+                                <p class="text-muted-foreground mt-0.5 text-sm">
+                                    {{ item.get_formula_display }} · {{ item.channels|join:", " }}
+                                </p>
+                            </div>
+                            <c-btn href="{{ row.url }}" variant="outline" size="sm">Open Studio</c-btn>
+                        </li>
+                    {% endwith %}
+                {% endfor %}
                 {% for row in units %}
                     {% with piece=row.unit %}
                         <li class="flex flex-wrap items-center gap-3 px-4 py-3">

@@ -50,3 +50,8 @@ def units(campaign) -> list[dict]:
 
 def publisher(channel: str):
     return import_string(PUBLISHERS[channel])()
+
+
+def deliverables(campaign) -> list[dict]:
+    """Creation deliverables (carousels, etc.) belonging to one campaign."""
+    return import_string("apps.creation.registry.deliverables")(campaign)
