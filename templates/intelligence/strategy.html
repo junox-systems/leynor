@@ -1,0 +1,61 @@
+{% extends "base_app.html" %}
+
+{% block title %}Strategy — {{ campaign.title }} — {{ app_name }}{% endblock %}
+{% block page_title %}Campaign Strategy{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <c-breadcrumb back="{{ campaign.title }}" back_url="{% url 'campaign_detail' campaign.pk %}" current="Strategy" />
+
+    <c-card title="Strategy brief" description="Diagnosis, market awareness, and distinct positioning.">
+        <c-form>
+            <input type="hidden" name="action" value="brief">
+            <c-fields :form="brief_form" />
+            <c-btn type="submit">Save strategy</c-btn>
+        </c-form>
+    </c-card>
+
+    <c-card title="Add hypothesis" description="A testable bet grounded in evidence.">
+        <c-form>
+            <input type="hidden" name="action" value="hypothesis">
+            <c-fields :form="hyp_form" />
+            <c-btn type="submit">Add hypothesis</c-btn>
+        </c-form>
+    </c-card>
+
+    <section class="space-y-3" aria-labelledby="hypotheses-title">
+        <h3 id="hypotheses-title" class="text-sm font-semibold">Hypotheses</h3>
+        {% if hypotheses %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for hyp in hypotheses %}
+                    <li class="space-y-2 px-4 py-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <c-badge variant="outline">{{ hyp.get_status_display }}</c-badge>
+                            {% if hyp.audience %}
+                                <span class="text-muted-foreground text-xs">{{ hyp.audience.name }}</span>
+                            {% endif %}
+                        </div>
+                        <p class="text-sm">{{ hyp.statement }}</p>
+                        {% if hyp.outcome_note %}
+                            <p class="text-muted-foreground text-xs">Outcome: {{ hyp.outcome_note }}</p>
+                        {% endif %}
+                        <c-form action="{% url 'hypothesis_status' hyp.pk %}" class="flex flex-wrap items-center gap-2">
+                            <select name="status" class="select w-auto">
+                                <option value="draft" {% if hyp.status == "draft" %}selected{% endif %}>Draft</option>
+                                <option value="testing" {% if hyp.status == "testing" %}selected{% endif %}>Testing</option>
+                                <option value="validated" {% if hyp.status == "validated" %}selected{% endif %}>Validated</option>
+                                <option value="invalidated" {% if hyp.status == "invalidated" %}selected{% endif %}>Invalidated</option>
+                            </select>
+                            <input type="text" name="outcome_note" value="{{ hyp.outcome_note }}"
+                                   placeholder="Outcome note..." class="input w-64">
+                            <c-btn type="submit" variant="outline" size="sm">Update</c-btn>
+                        </c-form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No hypotheses yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "base_app.html" %}
+
+{% block title %}Intelligence — {{ app_name }}{% endblock %}
+{% block page_title %}Intelligence{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <header class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Evidence &amp; Market Signals</h2>
+            <p class="text-muted-foreground mt-1 text-sm">
+                Observed facts, competitor positioning, audience signals, and performance learnings.
+            </p>
+        </div>
+    </header>
+
+    {% if form %}
+        <c-card title="Record evidence" description="Separate observed facts from assumptions.">
+            <c-form>
+                <c-fields :form="form" />
+                <c-btn type="submit">Save evidence</c-btn>
+            </c-form>
+        </c-card>
+    {% endif %}
+
+    <section class="space-y-3" aria-labelledby="evidence-list-title">
+        <h3 id="evidence-list-title" class="text-sm font-semibold">Recorded evidence</h3>
+        {% if evidence_list %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for item in evidence_list %}
+                    <li class="space-y-1 px-4 py-4">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <c-badge variant="outline">{{ item.get_kind_display }}</c-badge>
+                            <span class="text-sm font-medium">{{ item.title }}</span>
+                            {% if item.brand %}
+                                <span class="text-muted-foreground text-xs">· {{ item.brand.name }}</span>
+                            {% endif %}
+                            {% if item.campaign %}
+                                <span class="text-muted-foreground text-xs">· {{ item.campaign.title }}</span>
+                            {% endif %}
+                        </div>
+                        <p class="text-muted-foreground text-sm">{{ item.summary }}</p>
+                        {% if item.source_url %}
+                            <a href="{{ item.source_url }}" target="_blank" rel="noopener"
+                               class="text-muted-foreground text-xs underline underline-offset-4">{{ item.source_url }}</a>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No evidence recorded yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

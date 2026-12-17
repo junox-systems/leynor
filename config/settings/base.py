@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.projects",
     "apps.brands",
     "apps.campaigns",
+    "apps.intelligence",
     "apps.instagram",
     "apps.tiktok",
     "apps.twitter",
