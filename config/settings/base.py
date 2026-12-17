@@ -391,15 +391,16 @@ CONSTANCE_BACKEND = "constance.backends.database.DatabaseBackend"
 # ------------------------------------------------------------------------------
 # The ORM is the broker: tasks queue in Postgres, no Redis. Run workers with
 # `python manage.py qcluster`; schedules live in the admin (django_q.Schedule).
+_q_timeout = env.int("Q_CLUSTER_TIMEOUT", default=1500)
 Q_CLUSTER = {
     # One app name, one role: the same code starts the default or heavy worker.
     "name": f"{APP_SLUG}-{env('Q_CLUSTER_ROLE', default='default')}",
     "orm": "default",
     "workers": env.int("Q_CLUSTER_WORKERS", default=2),
-    "timeout": env.int("Q_CLUSTER_TIMEOUT", default=1500),  # hard limit per task
+    "timeout": _q_timeout,  # hard limit per task
     # Re-queue tasks not acknowledged by then; must exceed timeout or a live
     # render is handed to a second worker.
-    "retry": env.int("Q_CLUSTER_RETRY", default=1800),
+    "retry": max(env.int("Q_CLUSTER_RETRY", default=1800), _q_timeout + 60),
     "max_attempts": 1,  # the run task resumes from StepRun rows, never retries
     "catch_up": False,  # skip schedules missed while the cluster was down
 }

@@ -4,6 +4,7 @@
 {% endcomment %}
 <c-vars percent class />
 <div class="progress{% if class %} {{ class }}{% endif %}"
-     role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent }}">
-    <span style="width: {{ percent }}%"></span>
+     role="progressbar" aria-valuemin="0" aria-valuemax="100"
+     aria-valuenow="{{ percent|default:0 }}" {{ attrs }}>
+    <span style="width: {{ percent|default:0 }}%"></span>
 </div>

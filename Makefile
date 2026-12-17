@@ -44,6 +44,12 @@ dev-slim:
 	OTEL_ENABLED=false docker compose -f dev/docker-compose.dev.yml up -d --build db app
 	@$(MAKE) --no-print-directory dev-urls
 
+# Same as dev-slim with Django DEBUG=False
+.PHONY: dev-no-debug
+dev-no-debug:
+	DEBUG=False OTEL_ENABLED=false docker compose -f dev/docker-compose.dev.yml up -d --build db app
+	@$(MAKE) --no-print-directory dev-urls
+
 # Where the dev stack listens (published on all host interfaces).
 .PHONY: dev-urls
 dev-urls:

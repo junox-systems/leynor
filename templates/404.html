@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}Page not found — {{ app_name }}{% endblock %}
+
+{% block content %}
+<c-center class="max-w-md">
+    <c-empty title="Page not found" description="The page you're looking for doesn't exist or was moved.">
+        <c-slot name="icon"><c-icon.info /></c-slot>
+        <c-btn href="{% url 'home' %}">Go home</c-btn>
+    </c-empty>
+</c-center>
+{% endblock %}

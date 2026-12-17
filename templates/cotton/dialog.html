@@ -4,7 +4,7 @@
     Usage: dialog, with :id, :title, :description and an actions slot.
 {% endcomment %}
 <c-vars id title description class />
-<dialog id="{{ id }}" class="dialog" aria-labelledby="{{ id }}-title" aria-describedby="{{ id }}-description"
+<dialog id="{{ id }}" class="dialog" aria-labelledby="{{ id }}-title"{% if description %} aria-describedby="{{ id }}-description"{% endif %}
         onpointerdown="this.dataset.backdropPress = event.target === this"
         onclick="if (event.target === this && this.dataset.backdropPress === 'true') this.close()">
     <div class="{% if class %}{{ class }}{% else %}sm:max-w-sm{% endif %}">

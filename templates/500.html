@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Something went wrong{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block content %}
+<c-center class="max-w-md">
+    <c-empty title="Something went wrong" description="An unexpected error occurred on our end. Please try again in a moment.">
+        <c-slot name="icon"><c-icon.triangle-alert /></c-slot>
+        <c-btn href="/">Go home</c-btn>
+    </c-empty>
+</c-center>
+{% endblock %}

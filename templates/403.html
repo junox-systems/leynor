@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}Access denied — {{ app_name }}{% endblock %}
+
+{% block content %}
+<c-center class="max-w-md">
+    <c-empty title="Access denied" description="You don't have permission to view this page.">
+        <c-slot name="icon"><c-icon.triangle-alert /></c-slot>
+        <c-btn href="{% url 'home' %}">Go home</c-btn>
+    </c-empty>
+</c-center>
+{% endblock %}

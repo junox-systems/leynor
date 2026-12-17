@@ -60,6 +60,10 @@ alias dev := dev-up
 dev-slim: && dev-urls
     OTEL_ENABLED=false {{compose}} up -d --build db app
 
+# Same as dev-slim with Django DEBUG=False
+dev-no-debug: && dev-urls
+    DEBUG=False OTEL_ENABLED=false {{compose}} up -d --build db app
+
 # Where the dev stack listens (published on all host interfaces).
 dev-urls analytics="":
     @echo ""

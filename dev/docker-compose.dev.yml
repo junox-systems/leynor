@@ -8,7 +8,7 @@ name: ${APP_SLUG:-leynor}
 
 services:
   db:
-    image: paradedb/paradedb:0.26.2-pg18
+    image: paradedb/paradedb:0.28.0-pg18
     container_name: ${APP_SLUG:-leynor}-db
     restart: unless-stopped
     environment:
@@ -54,6 +54,7 @@ services:
         condition: service_started
     environment:
       - ENVIRONMENT=development
+      - DEBUG=${DEBUG:-True}
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/${POSTGRES_DB:-${APP_SLUG:-leynor}}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://clickstack:4317
       - OTEL_ENABLED=${OTEL_ENABLED:-true}
@@ -109,6 +110,7 @@ services:
         condition: service_started
     environment:
       - ENVIRONMENT=development
+      - DEBUG=${DEBUG:-True}
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/${POSTGRES_DB:-${APP_SLUG:-leynor}}
       - Q_CLUSTER_ROLE=heavy
       - Q_CLUSTER_WORKERS=1

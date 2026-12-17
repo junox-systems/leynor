@@ -59,6 +59,9 @@ DEBUG_TOOLBAR_CONFIG = {
     "SHOW_TOOLBAR_CALLBACK": lambda request: DEBUG,
 }
 
+# Serve admin/app static files via finders even when DEBUG=False (dev-no-debug)
+WHITENOISE_USE_FINDERS = True
+
 # Debug Toolbar Panels Configuration
 DEBUG_TOOLBAR_PANELS = [
     "debug_toolbar.panels.versions.VersionsPanel",
