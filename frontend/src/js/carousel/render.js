@@ -1,62 +1,62 @@
-import { init, Renderer } from "takumi-js/wasm/no-init";
-import wasmUrl from "takumi-js/wasm-url";
 import { zipSync } from "fflate";
-import { FORMATS } from "./model";
-import { slideTree } from "./tree";
 
-let rendererPromise;
-const fontCache = new Map();
+let worker;
+let seq = 0;
+const pending = new Map();
+const slideCache = new Map();
+const MAX_CACHE = 40;
 
-function getRenderer() {
-  rendererPromise ??= init({ module_or_path: wasmUrl }).then(() => new Renderer());
-  return rendererPromise;
-}
-
-async function loadFontBytes(url) {
-  if (!fontCache.has(url)) {
-    fontCache.set(
-      url,
-      fetch(url, { credentials: "same-origin" })
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.arrayBuffer();
-        })
-        .catch((err) => {
-          console.warn(`Skipping unavailable font ${url}:`, err);
-          return null;
-        }),
-    );
+function getWorker() {
+  if (!worker) {
+    worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    worker.onmessage = (event) => {
+      const { id, ok, bytes, error } = event.data;
+      const entry = pending.get(id);
+      if (!entry) return;
+      pending.delete(id);
+      if (ok) {
+        entry.resolve(bytes);
+      } else {
+        entry.reject(new Error(error || "Render failed"));
+      }
+    };
+    worker.onerror = (err) => {
+      for (const entry of pending.values()) {
+        entry.reject(new Error(err?.message || "Worker error"));
+      }
+      pending.clear();
+    };
   }
-  return fontCache.get(url);
+  return worker;
 }
 
-async function resolveTakumiFonts(fonts) {
-  const loaded = await Promise.all(
-    (fonts || []).map(async (f) => {
-      const bytes = await loadFontBytes(f.url);
-      if (!bytes) return null;
-      return {
-        name: f.family,
-        style: f.style === "italic" ? "italic" : "normal",
-        data: () => bytes.slice(0),
-      };
-    }),
-  );
-  return loaded.filter(Boolean);
+function cacheKey(doc, index, fonts, dpr) {
+  const slide = doc.slides[index];
+  return JSON.stringify({
+    slide,
+    theme: doc.theme,
+    format: doc.format,
+    dpr,
+    fonts: (fonts || []).map((f) => f.url),
+  });
 }
 
 export async function renderSlide(doc, index, fonts = [], dpr = 1) {
-  const slide = doc.slides[index];
-  if (!slide) throw new Error(`No slide at index ${index}`);
-  const { w, h } = FORMATS[doc.format] || FORMATS["4:5"];
-  const [r, takumiFonts] = await Promise.all([getRenderer(), resolveTakumiFonts(fonts)]);
-  return r.render(slideTree(doc, slide), {
-    width: w,
-    height: h,
-    format: "png",
-    fonts: takumiFonts,
-    devicePixelRatio: dpr,
+  const key = cacheKey(doc, index, fonts, dpr);
+  if (slideCache.has(key)) {
+    return slideCache.get(key);
+  }
+  const id = ++seq;
+  const bytes = await new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    getWorker().postMessage({ id, doc, index, fonts, dpr });
   });
+  if (slideCache.size >= MAX_CACHE) {
+    const oldest = slideCache.keys().next().value;
+    slideCache.delete(oldest);
+  }
+  slideCache.set(key, bytes);
+  return bytes;
 }
 
 export function pngBlob(png) {

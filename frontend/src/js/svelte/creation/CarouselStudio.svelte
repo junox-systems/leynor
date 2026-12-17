@@ -41,31 +41,41 @@
     return match ? decodeURIComponent(match[1]) : "";
   }
 
+  let lastRenderedIndex = -1;
+
   $effect(() => {
     const snapshot = $state.snapshot(doc);
     const idx = Math.min(activeIndex, Math.max(0, snapshot.slides.length - 1));
+    const immediate = idx !== lastRenderedIndex;
     let cancelled = false;
-    let nextUrl = "";
 
-    rendering = true;
-    renderError = "";
-    renderSlide(snapshot, idx, initial.fonts, 1)
-      .then((bytes) => {
-        if (cancelled) return;
-        nextUrl = URL.createObjectURL(pngBlob(bytes));
-        const prev = previewUrl;
-        previewUrl = nextUrl;
-        if (prev) URL.revokeObjectURL(prev);
-      })
-      .catch((err) => {
-        if (!cancelled) renderError = err?.message || "Render failed";
-      })
-      .finally(() => {
-        if (!cancelled) rendering = false;
-      });
+    const run = () => {
+      if (cancelled) return;
+      lastRenderedIndex = idx;
+      rendering = true;
+      renderError = "";
+      renderSlide(snapshot, idx, initial.fonts, 1)
+        .then((bytes) => {
+          if (cancelled) return;
+          const nextUrl = URL.createObjectURL(pngBlob(bytes));
+          const prev = previewUrl;
+          previewUrl = nextUrl;
+          if (prev) URL.revokeObjectURL(prev);
+        })
+        .catch((err) => {
+          if (!cancelled) renderError = err?.message || "Render failed";
+        })
+        .finally(() => {
+          if (!cancelled) rendering = false;
+        });
+    };
+
+    const timer = immediate ? null : setTimeout(run, 120);
+    if (immediate) run();
 
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   });
 
@@ -201,19 +211,29 @@
       </header>
       <section class="max-h-[72vh] space-y-2 overflow-y-auto">
         {#each doc.slides as slide, idx (slide.id)}
-          <div class="flex items-center justify-between gap-1 rounded-md border p-2 transition-colors {idx === activeIndex ? 'border-primary bg-muted/60' : 'hover:bg-muted/30'}">
-            <button type="button"
-                    class="min-w-0 flex-1 truncate text-left text-xs font-medium"
-                    onclick={() => (activeIndex = idx)}>
+          <div class="flex cursor-pointer items-center justify-between gap-1 rounded-md border p-2 transition-colors {idx === activeIndex ? 'border-primary bg-muted/60' : 'hover:bg-muted/30'}"
+               role="button"
+               tabindex="0"
+               onclick={() => (activeIndex = idx)}
+               onkeydown={(e) => {
+                 if (e.key === "Enter" || e.key === " ") {
+                   e.preventDefault();
+                   activeIndex = idx;
+                 }
+               }}>
+            <span class="min-w-0 flex-1 truncate text-left text-xs font-medium">
               {idx + 1}. {slide.blocks.find((b) => b.text)?.text || "Slide"}
-            </button>
+            </span>
             <div class="flex items-center gap-0.5">
               <button type="button" class="btn" data-variant="ghost" data-size="sm"
-                      disabled={idx === 0} onclick={() => moveSlide(idx, -1)}>↑</button>
+                      disabled={idx === 0}
+                      onclick={(e) => { e.stopPropagation(); moveSlide(idx, -1); }}>↑</button>
               <button type="button" class="btn" data-variant="ghost" data-size="sm"
-                      disabled={idx === doc.slides.length - 1} onclick={() => moveSlide(idx, 1)}>↓</button>
+                      disabled={idx === doc.slides.length - 1}
+                      onclick={(e) => { e.stopPropagation(); moveSlide(idx, 1); }}>↓</button>
               <button type="button" class="btn" data-variant="ghost" data-size="sm"
-                      disabled={doc.slides.length <= 1} onclick={() => removeSlide(idx)}>×</button>
+                      disabled={doc.slides.length <= 1}
+                      onclick={(e) => { e.stopPropagation(); removeSlide(idx); }}>×</button>
             </div>
           </div>
         {/each}
