@@ -5,19 +5,27 @@ from http import HTTPStatus
 import msgspec
 
 from dmr import Controller
-from dmr.components import Path
+from dmr.components import Body, Path
 from dmr.errors import ErrorModel
 from dmr.metadata import ResponseSpec
 from dmr.plugins.msgspec import MsgspecSerializer
 from dmr.response import APIError
 from dmr.security.django_session import DjangoSessionSyncAuth
+from pydantic import ValidationError as PydanticValidationError
 
+from apps.creation.models import Carousel
+from apps.creation.schemas import CarouselDoc
 from apps.dashboard.panels import activity_payload
 from apps.instagram.models import Reel, ReelPitch
 from apps.instagram.panels import pitch_payload, route_payload
 from apps.orgs.rbac import current_session
 from apps.users.models import User
 
+from .schemas.creation import (
+    CarouselDocPatchBody,
+    CarouselDocSavedSchema,
+    CarouselPathParams,
+)
 from .schemas.dashboard import ActivityEntrySchema
 from .schemas.reel import PitchPathParams, ReelPathParams, RunStatusSchema
 from .schemas.user import UserPathParams, UserSchema
@@ -128,3 +136,44 @@ class ReelPitchController(Controller[MsgspecSerializer]):
                 self.format_error("Pitch not found"), status_code=HTTPStatus.NOT_FOUND
             )
         return msgspec.convert(pitch_payload(pitch), RunStatusSchema)
+
+
+class CarouselDocController(Controller[MsgspecSerializer]):
+    """Save Carousel Studio edits (doc, title, caption, hashtags) via authenticated PATCH."""
+
+    auth = [DjangoSessionSyncAuth()]
+    responses = [
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.UNPROCESSABLE_ENTITY),
+    ]
+
+    def patch(
+        self,
+        parsed_path: Path[CarouselPathParams],
+        parsed_body: Body[CarouselDocPatchBody],
+    ) -> CarouselDocSavedSchema:
+        carousel = Carousel.objects.for_org(_organization(self)).filter(
+            pk=parsed_path.carousel_id
+        ).first()
+        if carousel is None:
+            raise APIError(
+                self.format_error("Carousel not found"),
+                status_code=HTTPStatus.NOT_FOUND,
+            )
+        try:
+            validated_doc = CarouselDoc.model_validate(parsed_body.doc).model_dump()
+        except PydanticValidationError as exc:
+            raise APIError(
+                self.format_error(str(exc)),
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            )
+        carousel.title = parsed_body.title.strip()[:120] or carousel.title
+        carousel.doc = validated_doc
+        carousel.caption = parsed_body.caption
+        carousel.hashtags = parsed_body.hashtags[:10]
+        carousel.save(
+            update_fields=["title", "doc", "caption", "hashtags", "updated_at"]
+        )
+        return CarouselDocSavedSchema(
+            status="saved", updated_at=carousel.updated_at.isoformat()
+        )

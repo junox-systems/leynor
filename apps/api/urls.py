@@ -3,6 +3,7 @@
 from django.urls import path
 
 from .views import (
+    CarouselDocController,
     DashboardActivityController,
     ReelPitchController,
     ReelRouteController,
@@ -27,5 +28,10 @@ urlpatterns = [
         "reels/pitches/<uuid:pitch_id>/",
         ReelPitchController.as_view(),
         name="api-reel-pitch",
+    ),
+    path(
+        "creation/carousels/<uuid:carousel_id>/",
+        CarouselDocController.as_view(),
+        name="api-carousel-doc",
     ),
 ]

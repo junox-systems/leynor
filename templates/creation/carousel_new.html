@@ -1,0 +1,17 @@
+{% extends "base_app.html" %}
+
+{% block title %}New Carousel — {{ campaign.title }} — {{ app_name }}{% endblock %}
+{% block page_title %}New Carousel{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <c-breadcrumb back="{{ campaign.title }}" back_url="{% url 'campaign_detail' campaign.pk %}" current="New Carousel" />
+
+    <c-card title="New Carousel" description="Choose a creative formula, target channels, and direction.">
+        <c-form>
+            <c-fields :form="form" />
+            <c-btn type="submit">Create carousel</c-btn>
+        </c-form>
+    </c-card>
+</div>
+{% endblock %}

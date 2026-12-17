@@ -1,0 +1,43 @@
+{% extends "base_app.html" %}
+
+{% block title %}{{ carousel.title }} — Carousel Studio — {{ app_name }}{% endblock %}
+{% block page_title %}Carousel Studio{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <c-breadcrumb back="{{ carousel.campaign.title }}" back_url="{% url 'campaign_detail' carousel.campaign_id %}" current="{{ carousel.title }}" />
+
+    <header class="flex flex-wrap items-center justify-between gap-4">
+        <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-2xl font-semibold tracking-tight">{{ carousel.title }}</h2>
+                <c-badge variant="outline">{{ carousel.get_formula_display }}</c-badge>
+                <c-badge variant="secondary">{{ carousel.get_status_display }}</c-badge>
+            </div>
+            <p class="text-muted-foreground text-xs">
+                Channels: {{ carousel.channels|join:", " }}
+                {% if carousel.hypothesis %} · Hypothesis: {{ carousel.hypothesis.statement|truncatechars:80 }}{% endif %}
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <c-form action="{% url 'carousel_draft' carousel.pk %}">
+                <c-btn type="submit" variant="secondary" size="sm">Draft with AI</c-btn>
+            </c-form>
+            <c-form action="{% url 'carousel_status' carousel.pk %}" class="flex items-center gap-2">
+                <select name="status" class="select w-auto">
+                    {% for value, label in statuses %}
+                        <option value="{{ value }}" {% if carousel.status == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <c-btn type="submit" variant="outline" size="sm">Set status</c-btn>
+            </c-form>
+        </div>
+    </header>
+
+    {{ studio_payload|json_script:"carousel-studio-data" }}
+    <div data-controller="svelte-bridge"
+         data-svelte-bridge-component-value="creation/CarouselStudio"
+         data-svelte-bridge-props-id-value="carousel-studio-data"></div>
+</div>
+{% endblock %}

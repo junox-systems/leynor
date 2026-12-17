@@ -33,6 +33,7 @@ urlpatterns = [
     path("brands/", include("apps.brands.urls")),
     path("campaigns/", include("apps.campaigns.urls")),
     path("intelligence/", include("apps.intelligence.urls")),
+    path("creation/", include("apps.creation.urls")),
     path("reels/", include("apps.instagram.urls")),
     path("", include("apps.pages.urls")),
     # OpenAPI docs

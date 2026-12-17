@@ -1,0 +1,39 @@
+{% extends "base_app.html" %}
+
+{% block title %}Creation — {{ app_name }}{% endblock %}
+{% block page_title %}Creation{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <header class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Deliverables</h2>
+            <p class="text-muted-foreground mt-1 text-sm">Carousels and creative assets across your campaigns.</p>
+        </div>
+    </header>
+
+    {% if carousels %}
+        <ul class="divide-border divide-y rounded-lg border">
+            {% for item in carousels %}
+                <li class="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="{% url 'carousel_studio' item.pk %}" class="text-sm font-medium underline-offset-4 hover:underline">
+                                {{ item.title }}
+                            </a>
+                            <c-badge variant="outline">{{ item.get_formula_display }}</c-badge>
+                            <c-badge variant="secondary">{{ item.get_status_display }}</c-badge>
+                        </div>
+                        <p class="text-muted-foreground text-xs">
+                            {{ item.campaign.title }} · {{ item.channels|join:", " }}
+                        </p>
+                    </div>
+                    <c-btn href="{% url 'carousel_studio' item.pk %}" variant="outline" size="sm">Open Studio</c-btn>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="text-muted-foreground text-sm">No carousels yet. Create one from any campaign.</p>
+    {% endif %}
+</div>
+{% endblock %}

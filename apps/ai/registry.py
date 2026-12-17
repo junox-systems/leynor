@@ -23,6 +23,7 @@ PURPOSES = {
     "instagram.spark": (LLM, "Reel · Spark: three takes"),
     "instagram.hook": (LLM, "Reel · Hook"),
     "instagram.board": (LLM, "Reel · Board"),
+    "carousel.draft": (LLM, "Carousel · Strategy & slide copy"),
 }
 
 
