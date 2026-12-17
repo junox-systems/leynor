@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.3.0](https://github.com/junox-systems/leynor/compare/v0.2.0...v0.3.0) (2026-12-17)
+
+
+### Features
+
+* **brands:** add BrandFont uploads with 3-font cap ([8fe5d57](https://github.com/junox-systems/leynor/commit/8fe5d5722d5c9c06682a1d933535a445e974e336))
+* **campaigns:** list creation deliverables on campaign detail ([b70d803](https://github.com/junox-systems/leynor/commit/b70d803b5079a6e747093fa39c83ed3c3f0c6512))
+* **context_library:** 2800-char chunks, inferred/editable title, and /context/new ([e8ef817](https://github.com/junox-systems/leynor/commit/e8ef8173e006418b4e414fad62facc14a857a051))
+* **context_library:** add Synthesizer/Content store with xberg and ParadeDB ([6b6c7e9](https://github.com/junox-systems/leynor/commit/6b6c7e950d0ad42bd1fb6da7b740d492bd1d5ef9))
+* **creation:** add Deliverable, Carousel, AI drafting, and DMR save API ([c2fa115](https://github.com/junox-systems/leynor/commit/c2fa11599dfde08612477bd7d44a67e77e40c15d))
+* **distribution:** add ChannelAccount, ChannelAdapter, Publication, and Calendar ([e4ea515](https://github.com/junox-systems/leynor/commit/e4ea5151acf05482e873c23795fa9e139632bd7e))
+* **frontend:** add Carousel Studio Svelte island with Takumi WASM ([f195a32](https://github.com/junox-systems/leynor/commit/f195a32bcd79f4fb971aa6dd4f43ba720d3efe27))
+* **intelligence:** add Evidence, StrategyBrief, and Hypothesis models ([bebe687](https://github.com/junox-systems/leynor/commit/bebe68768a0f50c1a67cd75e57570b678d184df9))
+
+
+### Bug Fixes
+
+* **ai,creation:** unpack llm() tuple and support reasoning_effort ([3a8c109](https://github.com/junox-systems/leynor/commit/3a8c1095f0ac6f0344bf0ca19f214e0c671b1948))
+* **ai,dashboard:** add purpose migration and update nav test ([2b2e39d](https://github.com/junox-systems/leynor/commit/2b2e39d677be9db19f6351b3cc4d1b292fb018bd))
+* **studio,brands,distribution:** full-width studio, font inference, local media, boosted calendar ([0c6e61e](https://github.com/junox-systems/leynor/commit/0c6e61eb49b79a03c954693975172caa6f36d81a))
+* **studio:** run Takumi WASM worker with fallback and dev shim ([ca04780](https://github.com/junox-systems/leynor/commit/ca04780ea675ae1a4a38c21984be2a1705f4c5ce))
+
+
+### Performance Improvements
+
+* **studio:** offload Takumi WASM to Web Worker and cache slides ([0f7b60d](https://github.com/junox-systems/leynor/commit/0f7b60d1985ad5cace149e5cdc4d938eb91b14c7))
+
+
+### Documentation
+
+* add MANIFESTO.md ([13669f5](https://github.com/junox-systems/leynor/commit/13669f5fc95c556dbb9f803a2c793fc5ee8da40f))
+* sync PRODUCT, CONTEXT, and AGENTS with 3-layer architecture ([b353715](https://github.com/junox-systems/leynor/commit/b3537154544c870b9bf8a814949249c50e088653))
+* update README for 3-layer architecture and Carousel Studio ([173b4ca](https://github.com/junox-systems/leynor/commit/173b4ca3f800346094832772a084a86a755cef4d))
+
 ## [0.2.0](https://github.com/junox-systems/leynor/compare/v0.1.0...v0.2.0) (2026-12-17)
 
 
