@@ -1,7 +1,7 @@
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.views.static import serve
 
 from dmr.openapi import build_schema
 from dmr.openapi.views import SwaggerView, OpenAPIJsonView
@@ -59,5 +59,13 @@ if settings.DEBUG:
     except ImportError:
         pass
 
-    # Serve uploaded media in dev. In production the web server or S3 does it.
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Serve local uploaded media in dev (including dev-no-debug when STORAGE_BACKEND=local).
+if settings.DEBUG or getattr(settings, "STORAGE_BACKEND", "") == "local":
+    prefix = settings.MEDIA_URL.lstrip("/")
+    urlpatterns += [
+        re_path(
+            rf"^{prefix}(?P<path>.*)$",
+            serve,
+            {"document_root": settings.MEDIA_ROOT},
+        )
+    ]

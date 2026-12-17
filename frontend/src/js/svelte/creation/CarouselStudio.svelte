@@ -189,8 +189,8 @@
     </section>
   </section>
 
-  <div class="grid gap-4 lg:grid-cols-12">
-    <section class="card lg:col-span-3">
+  <div class="grid items-start gap-4 lg:grid-cols-[210px_minmax(0,1fr)_340px] xl:grid-cols-[240px_minmax(0,1fr)_380px]">
+    <section class="card">
       <header>
         <h2>Slides ({doc.slides.length})</h2>
         <div data-slot="card-action">
@@ -199,16 +199,15 @@
           </button>
         </div>
       </header>
-      <section class="space-y-2">
+      <section class="max-h-[72vh] space-y-2 overflow-y-auto">
         {#each doc.slides as slide, idx (slide.id)}
-          <div class="flex items-center justify-between gap-1 rounded-md border p-2"
-               class:bg-accent={idx === activeIndex}>
+          <div class="flex items-center justify-between gap-1 rounded-md border p-2 transition-colors {idx === activeIndex ? 'border-primary bg-muted/60' : 'hover:bg-muted/30'}">
             <button type="button"
                     class="min-w-0 flex-1 truncate text-left text-xs font-medium"
                     onclick={() => (activeIndex = idx)}>
               {idx + 1}. {slide.blocks.find((b) => b.text)?.text || "Slide"}
             </button>
-            <div class="flex items-center gap-1">
+            <div class="flex items-center gap-0.5">
               <button type="button" class="btn" data-variant="ghost" data-size="sm"
                       disabled={idx === 0} onclick={() => moveSlide(idx, -1)}>↑</button>
               <button type="button" class="btn" data-variant="ghost" data-size="sm"
@@ -221,28 +220,28 @@
       </section>
     </section>
 
-    <section class="card lg:col-span-5">
+    <section class="card min-w-0">
       <header>
-        <h2>Live Preview · Slide {activeIndex + 1}</h2>
+        <h2>Preview · Slide {activeIndex + 1} of {doc.slides.length}</h2>
         {#if rendering}
           <span class="badge" data-variant="secondary">Rendering</span>
         {/if}
       </header>
-      <section class="flex flex-col items-center justify-center gap-3">
+      <section class="bg-muted/40 flex min-h-[62vh] flex-col items-center justify-center gap-3 rounded-md p-4 md:p-6">
         {#if renderError}
           <div class="alert" data-variant="destructive" role="alert">{renderError}</div>
         {/if}
         {#if previewUrl}
           <img src={previewUrl}
                alt={`Slide ${activeIndex + 1} preview`}
-               class="max-h-[540px] w-auto rounded-md border object-contain" />
+               class="max-h-[70vh] w-auto rounded-md border object-contain shadow-md" />
         {:else}
           <p class="text-muted-foreground text-sm">Preparing Takumi renderer...</p>
         {/if}
       </section>
     </section>
 
-    <section class="card lg:col-span-4">
+    <section class="card">
       <header>
         <div class="flex gap-2">
           <button type="button" class="btn" data-size="sm"
@@ -256,7 +255,7 @@
                   onclick={() => (inspectorTab = "caption")}>Caption</button>
         </div>
       </header>
-      <section class="space-y-4">
+      <section class="max-h-[72vh] space-y-4 overflow-y-auto">
         {#if inspectorTab === "blocks"}
           <div class="field">
             <label class="label" for="slide-justify">Alignment</label>

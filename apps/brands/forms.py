@@ -3,6 +3,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 
+from apps.brands.fonts import infer_font_metadata
 from apps.brands.models import Audience, Brand, BrandFont
 
 
@@ -72,9 +73,15 @@ class AudienceForm(forms.ModelForm):
 
 
 class BrandFontForm(forms.ModelForm):
+    name = forms.CharField(
+        max_length=80,
+        required=False,
+        help_text="Optional display name. Leave blank to infer from the font file.",
+    )
+
     class Meta:
         model = BrandFont
-        fields = ["name", "family", "style", "file"]
+        fields = ["name", "file"]
 
     def __init__(self, *args, organization=None, brand=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -89,6 +96,10 @@ class BrandFontForm(forms.ModelForm):
         font = super().save(commit=False)
         font.organization = self.organization
         font.brand = self.brand
+        family, style = infer_font_metadata(font.file)
+        font.family = family
+        font.style = style
+        font.name = (self.cleaned_data.get("name") or "").strip() or family
         if commit:
             font.full_clean()
             font.save()

@@ -66,15 +66,15 @@ def test_brand_font_upload_and_delete_views(client, brand_env):
         url,
         {
             "action": "font",
-            "name": "Heading",
-            "family": "Space Grotesk",
-            "style": BrandFont.Style.NORMAL,
-            "file": SimpleUploadedFile("sg.woff2", b"wOF2fontbytes"),
+            "file": SimpleUploadedFile("SchibstedGrotesk-VariableFont_wght.ttf", b"not-sfnt"),
         },
     )
     assert res.status_code == 302
     assert BrandFont.objects.filter(brand=brand).count() == 1
     font = BrandFont.objects.get(brand=brand)
+    assert font.family == "Schibsted Grotesk"
+    assert font.name == "Schibsted Grotesk"
+    assert font.style == BrandFont.Style.NORMAL
 
     del_res = client.post(reverse("brand_font_delete", args=[brand.pk, font.pk]))
     assert del_res.status_code == 302

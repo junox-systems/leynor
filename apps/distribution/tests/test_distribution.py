@@ -156,6 +156,11 @@ def test_calendar_filters_full_and_htmx(client, dist_env):
     assert b"Acme LinkedIn" in res_full.content
     assert b"Other Secret Camp" not in res_full.content
 
+    # Boosted navigation (HX-Request + HX-Boosted) must return full page, not partial
+    res_boosted = client.get(url, HTTP_HX_REQUEST="true", HTTP_HX_BOOSTED="true")
+    assert res_boosted.status_code == 200
+    assert b"Schedule Calendar" in res_boosted.content
+
     res_htmx = client.get(
         url,
         {"platform": Platform.INSTAGRAM, "month": "2026-12"},

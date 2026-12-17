@@ -12,37 +12,49 @@ function getRenderer() {
   return rendererPromise;
 }
 
-function loadFontBytes(url) {
+async function loadFontBytes(url) {
   if (!fontCache.has(url)) {
     fontCache.set(
       url,
-      fetch(url).then((res) => {
-        if (!res.ok) throw new Error(`Failed to fetch font ${url}`);
-        return res.arrayBuffer();
-      }),
+      fetch(url, { credentials: "same-origin" })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .catch((err) => {
+          console.warn(`Skipping unavailable font ${url}:`, err);
+          return null;
+        }),
     );
   }
   return fontCache.get(url);
 }
 
-function toTakumiFonts(fonts) {
-  return (fonts || []).map((f) => ({
-    name: f.family,
-    style: f.style === "italic" ? "italic" : "normal",
-    data: () => loadFontBytes(f.url),
-  }));
+async function resolveTakumiFonts(fonts) {
+  const loaded = await Promise.all(
+    (fonts || []).map(async (f) => {
+      const bytes = await loadFontBytes(f.url);
+      if (!bytes) return null;
+      return {
+        name: f.family,
+        style: f.style === "italic" ? "italic" : "normal",
+        data: () => bytes.slice(0),
+      };
+    }),
+  );
+  return loaded.filter(Boolean);
 }
 
 export async function renderSlide(doc, index, fonts = [], dpr = 1) {
   const slide = doc.slides[index];
   if (!slide) throw new Error(`No slide at index ${index}`);
   const { w, h } = FORMATS[doc.format] || FORMATS["4:5"];
-  const r = await getRenderer();
+  const [r, takumiFonts] = await Promise.all([getRenderer(), resolveTakumiFonts(fonts)]);
   return r.render(slideTree(doc, slide), {
     width: w,
     height: h,
     format: "png",
-    fonts: toTakumiFonts(fonts),
+    fonts: takumiFonts,
     devicePixelRatio: dpr,
   });
 }

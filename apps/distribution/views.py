@@ -118,6 +118,9 @@ def distribution_calendar(request):
             "month": month,
         },
     }
-    if request.headers.get("HX-Request") == "true":
+    if (
+        request.headers.get("HX-Request") == "true"
+        and not request.headers.get("HX-Boosted")
+    ):
         return render(request, "distribution/_calendar_grid.html", ctx)
     return render(request, "distribution/calendar.html", ctx)
