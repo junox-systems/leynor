@@ -44,6 +44,7 @@ def _groups(is_staff):
             "label": "Application",
             "items": [
                 _item("Dashboard", "dashboard", "dashboard"),
+                _item("Context Library", "context_library", "folder"),
                 _item("Intelligence", "intelligence", "activity"),
                 _item("Projects", "projects", "folder"),
                 _item("Campaigns", "campaigns", "megaphone"),

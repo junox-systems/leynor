@@ -173,6 +173,7 @@ class AppNavTests(TestCase):
             groups["Application"],
             [
                 "Dashboard",
+                "Context Library",
                 "Intelligence",
                 "Projects",
                 "Campaigns",

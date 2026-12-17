@@ -1475,6 +1475,7 @@ dependencies = [
     { name = "pydantic-ai" },
     { name = "sentry-sdk" },
     { name = "whitenoise" },
+    { name = "xberg" },
 ]
 
 [package.optional-dependencies]
@@ -1531,6 +1532,7 @@ requires-dist = [
     { name = "sentry-sdk", specifier = ">=1.40.0,<3" },
     { name = "torch", marker = "extra == 'heavy'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu" },
     { name = "whitenoise", specifier = ">=6.6.0" },
+    { name = "xberg", specifier = ">=1.5.5" },
 ]
 provides-extras = ["heavy"]
 
@@ -3623,4 +3625,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/82/dd/e5176e4b241c9f528402cebb238a36785a628179d7d8b71091154b3e4c9e/wrapt-2.1.2-cp314-cp314t-win_amd64.whl", hash = "sha256:08ffa54146a7559f5b8df4b289b46d963a8e74ed16ba3687f99896101a3990c5", size = 63969, upload-time = "2026-03-06T02:54:39Z" },
     { url = "https://files.pythonhosted.org/packages/5c/99/79f17046cf67e4a95b9987ea129632ba8bcec0bc81f3fb3d19bdb0bd60cd/wrapt-2.1.2-cp314-cp314t-win_arm64.whl", hash = "sha256:72aaa9d0d8e4ed0e2e98019cea47a21f823c9dd4b43c7b77bba6679ffcca6a00", size = 60554, upload-time = "2026-03-06T02:53:14.132Z" },
     { url = "https://files.pythonhosted.org/packages/1a/c7/8528ac2dfa2c1e6708f647df7ae144ead13f0a31146f43c7264b4942bf12/wrapt-2.1.2-py3-none-any.whl", hash = "sha256:b8fd6fa2b2c4e7621808f8c62e8317f4aae56e59721ad933bac5239d913cf0e8", size = 43993, upload-time = "2026-03-06T02:53:12.905Z" },
+]
+
+[[package]]
+name = "xberg"
+version = "1.5.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/71/cf2c924fcac2236d97e51a2fb8e85376f5b98684d1f42fdb99c2f9ce2a43/xberg-1.5.5.tar.gz", hash = "sha256:a880530ee7d1d7880dd339b92ed8fd4b08dfd8fbabca781fcba1cebb197971a8", size = 681324, upload-time = "2026-12-02T03:29:45.333Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d4/a6/f0ec03d10d96492efdc09922873c8721bc766af0c614f5f21058f81b3344/xberg-1.5.5-cp311-abi3-macosx_15_0_arm64.whl", hash = "sha256:79f648ceca588efb6c6a63e11739cfe4a2d06eb03ab23ba6264a426842b7116a", size = 53192923, upload-time = "2026-12-02T03:29:11.405Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/8f/1813283e0021cf3e8316cd12de96256b3fb845843d1f4aff4d253195489f/xberg-1.5.5-cp311-abi3-macosx_15_0_x86_64.whl", hash = "sha256:6ea05b58410530ab18929dcc403b490a636268265d8b822084315f6630fa3640", size = 46318678, upload-time = "2026-12-02T03:29:15.595Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/bd/59c2da919459ef8a2257cb55c4a21e8720f93a122f2186984f97492cceb3/xberg-1.5.5-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:87ed8e1a9d50ae75c9815272862c2c47355f4b58b9d7a924787afcce05391cf8", size = 82055600, upload-time = "2026-12-02T03:29:21.01Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/4a/f63f85d081c5c7d83154b74cd33b77f97b8536850591870f7b33bc74d3cc/xberg-1.5.5-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:208e47610de4ac045c11929cba99b351e1377e49da435370ef1c4be8d475431e", size = 87071840, upload-time = "2026-12-02T03:29:27.251Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/e6/004d10cc780a9585b33b16d18a088267781ae1ff28e8e90f5ceb3aa3ebd3/xberg-1.5.5-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:f9e8f4684f9ed3033fd6c699b47617f1852c87e3a5c4db3c08db4517841fccf3", size = 70683613, upload-time = "2026-12-02T03:29:32.955Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/81/49ff47d2fde9862913cce6d1a75caf3cc6d98df95d5402a6abff22abe3fd/xberg-1.5.5-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:e51eae626fbc5132d14747270b21ba06453d8649f95d172e45961b7fbda76029", size = 74103253, upload-time = "2026-12-02T03:29:38.064Z" },
+    { url = "https://files.pythonhosted.org/packages/60/af/516d05d425f46b5624e4d8fe13f47c3a6bdf98778918274b5d68432a6602/xberg-1.5.5-cp311-abi3-win_amd64.whl", hash = "sha256:c6690166d1f115cc96f372b788c12c2aa5a4ce4210aecf867f8e6e64a9d1ef46", size = 59765305, upload-time = "2026-12-02T03:29:43.015Z" },
 ]

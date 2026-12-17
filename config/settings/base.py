@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.projects",
     "apps.brands",
     "apps.campaigns",
+    "apps.context_library",
     "apps.intelligence",
     "apps.creation",
     "apps.distribution",

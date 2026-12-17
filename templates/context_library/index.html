@@ -1,0 +1,87 @@
+{% extends "base_app.html" %}
+
+{% block title %}Context Library — {{ app_name }}{% endblock %}
+{% block page_title %}Context Library{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <header class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Context Library</h2>
+            <p class="text-muted-foreground mt-1 text-sm">
+                <strong>Synthesizer (How)</strong> guides voice &amp; strategy; <strong>Content (What)</strong> supplies facts &amp; source material.
+            </p>
+        </div>
+    </header>
+
+    <c-card title="Search &amp; Filter">
+        <form method="get" class="flex flex-wrap items-center gap-3">
+            <select name="role" class="select w-auto">
+                <option value="">All roles</option>
+                {% for val, label in roles %}
+                    <option value="{{ val }}" {% if active_role == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <input type="search" name="q" value="{{ query }}" placeholder="Search indexed chunks (ParadeDB BM25)..." class="input w-72">
+            <c-btn type="submit" variant="outline" size="sm">Search</c-btn>
+        </form>
+    </c-card>
+
+    {% if search_hits %}
+        <section class="space-y-3">
+            <h3 class="text-sm font-semibold">Search results ({{ search_hits|length }})</h3>
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for chunk in search_hits %}
+                    <li class="space-y-1 px-4 py-3">
+                        <div class="flex items-center gap-2">
+                            <c-badge variant="outline">{{ chunk.library.get_role_display }}</c-badge>
+                            <a href="{% url 'context_library_detail' chunk.library_id %}" class="text-sm font-medium hover:underline">
+                                {{ chunk.source.title }}
+                            </a>
+                            {% if chunk.heading %}
+                                <span class="text-muted-foreground text-xs">· {{ chunk.heading }}</span>
+                            {% endif %}
+                        </div>
+                        <p class="text-muted-foreground text-sm">{{ chunk.content|truncatechars:240 }}</p>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+
+    {% if form %}
+        <c-card title="New Context Library">
+            <c-form>
+                <c-fields :form="form" />
+                <c-btn type="submit">Create library</c-btn>
+            </c-form>
+        </c-card>
+    {% endif %}
+
+    <section class="space-y-3" aria-labelledby="libs-title">
+        <h3 id="libs-title" class="text-sm font-semibold">Libraries</h3>
+        {% if libraries %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for lib in libraries %}
+                    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <c-badge variant="outline">{{ lib.get_role_display }}</c-badge>
+                                <a href="{% url 'context_library_detail' lib.pk %}" class="text-sm font-medium underline-offset-4 hover:underline">
+                                    {{ lib.name }}
+                                </a>
+                                {% if lib.brand %}<span class="text-muted-foreground text-xs">· {{ lib.brand.name }}</span>{% endif %}
+                                {% if lib.campaign %}<span class="text-muted-foreground text-xs">· {{ lib.campaign.title }}</span>{% endif %}
+                            </div>
+                            {% if lib.description %}<p class="text-muted-foreground text-sm">{{ lib.description }}</p>{% endif %}
+                        </div>
+                        <c-btn href="{% url 'context_library_detail' lib.pk %}" variant="outline" size="sm">Open</c-btn>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No context libraries yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

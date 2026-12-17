@@ -1,0 +1,53 @@
+{% extends "base_app.html" %}
+
+{% block title %}{{ library.name }} — Context Library — {{ app_name }}{% endblock %}
+{% block page_title %}{{ library.name }}{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <c-breadcrumb back="Context Library" back_url="{% url 'context_library' %}" current="{{ library.name }}" />
+
+    <header class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-2xl font-semibold tracking-tight">{{ library.name }}</h2>
+            <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
+        </div>
+        {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
+        {% if topics %}
+            <div class="flex flex-wrap gap-1 pt-2">
+                {% for topic in topics %}
+                    <c-badge variant="secondary">{{ topic.label }}</c-badge>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </header>
+
+    <c-card title="Add source" description="Paste markdown/notes or upload PDF, EPUB, DOCX, Markdown, or text (parsed &amp; chunked via xberg).">
+        <c-form enctype="multipart/form-data">
+            <c-fields :form="form" />
+            <c-btn type="submit">Ingest source</c-btn>
+        </c-form>
+    </c-card>
+
+    <section class="space-y-3" aria-labelledby="sources-title">
+        <h3 id="sources-title" class="text-sm font-semibold">Sources ({{ sources|length }})</h3>
+        {% if sources %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for src in sources %}
+                    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div>
+                            <span class="text-sm font-medium">{{ src.title }}</span>
+                            <span class="text-muted-foreground text-xs">· {{ src.chunk_count }} chunks</span>
+                        </div>
+                        <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
+                            <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
+                        </c-form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No sources ingested yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

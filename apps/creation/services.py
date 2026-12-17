@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from django.db import connection
+
 from apps.ai.services import llm
+from apps.context_library.services import retrieve
 from apps.text.services import structured
 
 from .models import Carousel
@@ -70,6 +73,16 @@ def _build_brief(carousel: Carousel) -> str:
         parts.append(f"Hypothesis: {hyp.statement}")
     if carousel.prompt:
         parts.append(f"Operator direction: {carousel.prompt}")
+    if connection.vendor == "postgresql":
+        pack = retrieve(
+            f"{carousel.title} {carousel.prompt}".strip(),
+            organization=carousel.organization,
+            brand=brand,
+            campaign=campaign,
+        )
+        blocks = pack.as_prompt_blocks()
+        if blocks:
+            parts.append(blocks)
     return "\n".join(parts)
 
 
