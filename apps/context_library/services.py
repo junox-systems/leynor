@@ -126,7 +126,7 @@ def _paradedb_candidates(base_qs, terms: list[str], *, limit: int) -> list[Conte
     )
     if not initial:
         return []
-    if float(getattr(initial[0], "bm25", 0.0) or 0.0) <= 0.1:
+    if float(getattr(initial[0], "bm25", 0.0) or 0.0) <= 0.0:
         return initial[:limit]
     extra_terms = _rm3_expand_terms(initial, terms)
     if not extra_terms:

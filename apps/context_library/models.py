@@ -101,6 +101,7 @@ class ContextSource(BaseModel):
         max_length=20, choices=SourceStatus.choices, default=SourceStatus.PENDING
     )
     error_message = models.TextField(blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
     processing_started_at = models.DateTimeField(null=True, blank=True)
     last_indexed_at = models.DateTimeField(null=True, blank=True)
     chunk_count = models.PositiveIntegerField(default=0)

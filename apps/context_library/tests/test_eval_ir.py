@@ -18,6 +18,7 @@ from apps.context_library.models import (
 )
 from apps.context_library.services import (
     _expand_neighbors,
+    _paradedb_candidates,
     _rm3_expand_terms,
     _topic_boost_ids,
     retrieve,
@@ -384,3 +385,53 @@ def test_rm3_downweight_on_match_all_miss():
     )
     assert pack.content
     assert pack.content[0].pk == c_direct.pk
+
+
+@pytest.mark.django_db
+def test_rm3_skips_prf_when_guard_trips(monkeypatch):
+    org = Organization.objects.create(name="Guard Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Guide")
+    low_hit = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="Weak",
+        content="Weak tangential hit.",
+        char_count=20,
+        signal_score=1.0,
+    )
+    low_hit.bm25 = 0.0
+
+    class _FakeQS:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def filter(self, *_a, **_kw):
+            return self
+
+        def annotate(self, **_kw):
+            return self
+
+        def order_by(self, *_a):
+            return self._rows
+
+    # First filter (MatchAll) returns []; second (MatchAny) returns [low_hit] with bm25=0.0.
+    calls = {"n": 0}
+
+    class _SeqQS:
+        def filter(self, *_a, **_kw):
+            calls["n"] += 1
+            return _FakeQS([] if calls["n"] == 1 else [low_hit])
+
+    prf_called = []
+    monkeypatch.setattr(
+        "apps.context_library.services._rm3_expand_terms",
+        lambda *a, **kw: prf_called.append(True) or ["extra"],
+    )
+
+    hits = _paradedb_candidates(_SeqQS(), ["weak", "missing"], limit=5)
+    assert hits == [low_hit]
+    assert prf_called == []
