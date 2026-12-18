@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-import math
 import mimetypes
 from pathlib import Path
 import re
@@ -13,7 +12,14 @@ import re
 from django.db import transaction
 import xberg
 
-from .models import ChunkTopic, ContextChunk, ContextLibrary, ContextSource, ContextTopic
+from .models import (
+    ChunkTopic,
+    ChunkType,
+    ContextChunk,
+    ContextLibrary,
+    ContextSource,
+    ContextTopic,
+)
 
 _STOPWORDS = frozenset(
     {
@@ -21,8 +27,13 @@ _STOPWORDS = frozenset(
         "was", "were", "have", "has", "had", "not", "but", "what", "when", "where",
         "which", "who", "how", "why", "can", "will", "into", "about", "more", "than",
         "they", "their", "them", "there", "these", "those", "also", "only", "such",
+        "our", "out", "use", "using", "used", "one", "two", "all", "any", "its",
     }
 )
+_NUMBERED_STEP_RE = re.compile(r"(?:^|\n)\s*\d+[.)]\s+\S")
+_FRAMEWORK_RE = re.compile(r"\b(?:how\s+to|step\s+\d+)\b", re.IGNORECASE)
+_QUOTE_RE = re.compile(r'["“][^"”\n]{20,}["”]')
+_STAT_RE = re.compile(r"\d+(?:\.\d+)?%|\$\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b", re.IGNORECASE)
 
 
 def _run_async(coro):
@@ -51,19 +62,22 @@ def _signal_score(text: str) -> float:
     return round(min(2.0, 0.5 + ratio), 3)
 
 
-def _tokens(text: str) -> list[str]:
-    return [
-        t
-        for t in re.findall(r"[a-z0-9]{3,}", text.lower())
-        if t not in _STOPWORDS and not t.isdigit()
-    ]
+def classify_chunk_type(text: str) -> str:
+    """Zero-LLM regex classification of chunk into framework, quote, stat, or general."""
+    if _FRAMEWORK_RE.search(text) or len(_NUMBERED_STEP_RE.findall(text)) >= 2:
+        return ChunkType.FRAMEWORK
+    if _QUOTE_RE.search(text):
+        return ChunkType.QUOTE
+    if _STAT_RE.search(text) or len(re.findall(r"\b\d+(?:\.\d+)?\b", text)) >= 2:
+        return ChunkType.STAT
+    return ChunkType.GENERAL
 
 
-def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
-    """Parse & chunk a ContextSource via xberg into (heading, content, signal_score)."""
+def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float, str]]:
+    """Parse & chunk a ContextSource via xberg into (heading, content, signal_score, chunk_type)."""
     config = xberg.ExtractionConfig(
         output_format="markdown",
-        chunking=xberg.ChunkingConfig(max_characters=2800, overlap=150),
+        chunking=xberg.ChunkingConfig(max_characters=800, overlap=100),
     )
     if source.file:
         name = Path(source.file.name).name
@@ -88,54 +102,92 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
     raw_chunks = [c.content for c in (doc.chunks or []) if c.content and c.content.strip()]
     if not raw_chunks and doc.content and doc.content.strip():
         raw_chunks = [doc.content.strip()]
-    return [(_extract_heading(c), c.strip(), _signal_score(c)) for c in raw_chunks]
+
+    results: list[tuple[str, str, float, str]] = []
+    current_heading = ""
+    for raw in raw_chunks:
+        cleaned = raw.strip()
+        heading = _extract_heading(cleaned)
+        if heading:
+            current_heading = heading
+        results.append(
+            (
+                current_heading,
+                cleaned,
+                _signal_score(cleaned),
+                classify_chunk_type(cleaned),
+            )
+        )
+    return results
+
+
+def _candidate_phrases(text: str) -> list[list[str]]:
+    """Split text into stopword/punctuation-delimited word runs for RAKE."""
+    phrases: list[list[str]] = []
+    for segment in re.split(r"[\n.!?,;:()\[\]{}\"'/—–-]+", text.lower()):
+        run: list[str] = []
+        for word in re.findall(r"[a-z0-9]+", segment):
+            if len(word) < 3 or word.isdigit() or word in _STOPWORDS:
+                if run:
+                    phrases.append(run)
+                    run = []
+            else:
+                run.append(word)
+        if run:
+            phrases.append(run)
+    return [p[:3] for p in phrases if 1 <= len(p) <= 3]
 
 
 def rebuild_library_topics(library: ContextLibrary, *, max_topics: int = 8) -> None:
-    """Classical TF-IDF keyword clustering inside a ContextLibrary (0 LLM tokens)."""
+    """Pure-Python RAKE keyphrase extraction inside a ContextLibrary (0 LLM tokens)."""
     chunks = list(library.chunks.all())
     library.topics.all().delete()
     if not chunks:
         return
 
-    doc_tokens = [_tokens(f"{c.heading} {c.content}") for c in chunks]
-    df: Counter[str] = Counter()
-    for toks in doc_tokens:
-        df.update(set(toks))
+    word_freq: Counter[str] = Counter()
+    word_deg: Counter[str] = Counter()
+    chunk_phrases: list[set[str]] = []
 
-    n_docs = len(chunks)
-    term_scores: Counter[str] = Counter()
-    chunk_tfidf: list[dict[str, float]] = []
-    for toks in doc_tokens:
-        tf = Counter(toks)
-        total = max(1, len(toks))
-        scores: dict[str, float] = {}
-        for term, count in tf.items():
-            idf = math.log((n_docs + 1) / (df[term] + 1)) + 1.0
-            val = (count / total) * idf
-            scores[term] = val
-            term_scores[term] += val
-        chunk_tfidf.append(scores)
+    for chunk in chunks:
+        phrases = _candidate_phrases(f"{chunk.heading}. {chunk.content}")
+        joined_set: set[str] = set()
+        for words in phrases:
+            deg = len(words)
+            for w in words:
+                word_freq[w] += 1
+                word_deg[w] += deg
+            joined_set.add(" ".join(words))
+        chunk_phrases.append(joined_set)
 
-    top_terms = [term for term, _ in term_scores.most_common(max_topics)]
-    if not top_terms:
+    phrase_scores: Counter[str] = Counter()
+    for joined_set in chunk_phrases:
+        for phrase in joined_set:
+            words = phrase.split()
+            score = sum(word_deg[w] / max(1, word_freq[w]) for w in words)
+            if len(words) >= 2:
+                score *= 1.2
+            phrase_scores[phrase] += score
+
+    top_phrases = [p for p, _ in phrase_scores.most_common(max_topics)]
+    if not top_phrases:
         return
 
     topics = ContextTopic.objects.bulk_create(
         [
-            ContextTopic(library=library, label=term, keywords=[term])
-            for term in top_terms
+            ContextTopic(library=library, label=phrase[:120], keywords=phrase.split())
+            for phrase in top_phrases
         ]
     )
-    topic_by_term = {t.label: t for t in topics}
+    topic_by_label = {t.label: t for t in topics}
     links: list[ChunkTopic] = []
     by_topic: dict[str, list[tuple[ContextChunk, float]]] = defaultdict(list)
-    for chunk, scores in zip(chunks, chunk_tfidf, strict=True):
-        for term in top_terms:
-            if term in scores:
-                by_topic[term].append((chunk, scores[term]))
-    for term, pairs in by_topic.items():
-        topic = topic_by_term[term]
+    for chunk, joined_set in zip(chunks, chunk_phrases, strict=True):
+        for phrase in top_phrases:
+            if phrase in joined_set:
+                by_topic[phrase[:120]].append((chunk, phrase_scores[phrase]))
+    for label, pairs in by_topic.items():
+        topic = topic_by_label[label]
         for chunk, score in pairs:
             links.append(ChunkTopic(chunk=chunk, topic=topic, score=round(score, 4)))
     if links:
@@ -158,11 +210,12 @@ def ingest_source(source: ContextSource) -> int:
                 campaign_id=lib.campaign_id,
                 chunk_index=idx,
                 heading=heading,
+                chunk_type=chunk_type,
                 content=content,
                 char_count=len(content),
                 signal_score=score,
             )
-            for idx, (heading, content, score) in enumerate(extracted)
+            for idx, (heading, content, score, chunk_type) in enumerate(extracted)
         ]
         if rows:
             ContextChunk.objects.bulk_create(rows)
