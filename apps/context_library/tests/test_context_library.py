@@ -4,9 +4,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from apps.brands.models import Brand
-from apps.context_library.ingest import classify_chunk_type, ingest_source
+from apps.context_library.ingest import ingest_source
 from apps.context_library.models import (
-    ChunkType,
     ContextChunk,
     ContextLibrary,
     ContextRole,
@@ -195,13 +194,6 @@ def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
     src.refresh_from_db()
     assert src.status == SourceStatus.FAILED
     assert "corrupt stream" in src.error_message
-
-
-def test_classify_chunk_type():
-    assert classify_chunk_type("How to structure a carousel:\n1. Hook\n2. Payoff") == ChunkType.FRAMEWORK
-    assert classify_chunk_type('Founder said: "Retention beats raw reach every single week."') == ChunkType.QUOTE
-    assert classify_chunk_type("Carousel saves rose 42% after switching to 4:5 format.") == ChunkType.STAT
-    assert classify_chunk_type("Keep sentences short and direct.") == ChunkType.GENERAL
 
 
 @pytest.mark.django_db

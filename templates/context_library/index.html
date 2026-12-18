@@ -36,7 +36,6 @@
                     <li class="space-y-1 px-4 py-3">
                         <div class="flex flex-wrap items-center gap-2">
                             <c-badge variant="outline">{{ chunk.library.get_role_display }}</c-badge>
-                            <c-badge variant="secondary">{{ chunk.get_chunk_type_display }}</c-badge>
                             <a href="{% url 'context_library_detail' chunk.library_id %}" class="text-sm font-medium hover:underline">
                                 {{ chunk.source.title }}
                             </a>

@@ -120,12 +120,6 @@ def library_detail(request, pk):
             messages.info(request, f"Queued '{source.title}' for ingestion.")
         return redirect("context_library_detail", pk=library.pk)
 
-    type_counts = list(
-        library.chunks.values("chunk_type")
-        .annotate(count=Count("id"))
-        .order_by("-count", "chunk_type")
-    )
-
     return render(
         request,
         "context_library/detail.html",
@@ -133,7 +127,6 @@ def library_detail(request, pk):
             "library": library,
             "sources": library.sources.all(),
             "topics": library.topics.all(),
-            "type_counts": type_counts,
             "chunks": library.chunks.select_related("source")[:24],
             "form": form,
         },

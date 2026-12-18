@@ -6,7 +6,6 @@ from django.utils import timezone
 import pytest
 
 from apps.context_library.models import (
-    ChunkType,
     ContextChunk,
     ContextLibrary,
     ContextRole,
@@ -90,7 +89,7 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
         )
         ContextChunk.objects.create(
             organization=org, library=content, source=s_what, role=ContextRole.CONTENT,
-            chunk_index=i, chunk_type=ChunkType.STAT,
+            chunk_index=i,
             content=f"Stat {i}: saves increased {10 + i}%.", char_count=34, signal_score=1.2,
         )
 

@@ -64,14 +64,11 @@ def _scope_queryset(
     brand=None,
     campaign=None,
     role=None,
-    chunk_types=None,
     exclude_ids=(),
 ):
     qs = ContextChunk.objects.filter(organization_id=organization.pk)
     if role:
         qs = qs.filter(role=role)
-    if chunk_types:
-        qs = qs.filter(chunk_type__in=list(chunk_types))
     if brand is not None:
         qs = qs.filter(Q(brand_id=brand.pk) | Q(brand_id__isnull=True))
     else:
@@ -213,7 +210,6 @@ def retrieve(
     organization,
     brand=None,
     campaign=None,
-    chunk_types=None,
     exclude_ids=(),
     max_per_source: int = 3,
     limit: int = 18,
@@ -234,7 +230,6 @@ def retrieve(
         brand=brand,
         campaign=campaign,
         role=ContextRole.SYNTHESIZER,
-        chunk_types=chunk_types,
         exclude_ids=exclude_ids,
     )
     content_qs = _scope_queryset(
@@ -242,7 +237,6 @@ def retrieve(
         brand=brand,
         campaign=campaign,
         role=ContextRole.CONTENT,
-        chunk_types=chunk_types,
         exclude_ids=exclude_ids,
     )
 

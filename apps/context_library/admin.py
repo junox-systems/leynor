@@ -17,8 +17,8 @@ class ContextSourceAdmin(admin.ModelAdmin):
 
 @admin.register(ContextChunk)
 class ContextChunkAdmin(admin.ModelAdmin):
-    list_display = ("source", "chunk_index", "role", "chunk_type", "char_count", "signal_score")
-    list_filter = ("role", "chunk_type")
+    list_display = ("source", "chunk_index", "role", "char_count", "signal_score")
+    list_filter = ("role",)
 
 
 @admin.register(ContextTopic)

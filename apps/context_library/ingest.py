@@ -14,7 +14,6 @@ import xberg
 
 from .models import (
     ChunkTopic,
-    ChunkType,
     ContextChunk,
     ContextLibrary,
     ContextSource,
@@ -30,10 +29,6 @@ _STOPWORDS = frozenset(
         "our", "out", "use", "using", "used", "one", "two", "all", "any", "its",
     }
 )
-_NUMBERED_STEP_RE = re.compile(r"(?:^|\n)\s*\d+[.)]\s+\S")
-_FRAMEWORK_RE = re.compile(r"\b(?:how\s+to|step\s+\d+)\b", re.IGNORECASE)
-_QUOTE_RE = re.compile(r'["“][^"”\n]{20,}["”]')
-_STAT_RE = re.compile(r"\d+(?:\.\d+)?%|\$\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?x\b", re.IGNORECASE)
 
 
 def _run_async(coro):
@@ -62,19 +57,8 @@ def _signal_score(text: str) -> float:
     return round(min(2.0, 0.5 + ratio), 3)
 
 
-def classify_chunk_type(text: str) -> str:
-    """Zero-LLM regex classification of chunk into framework, quote, stat, or general."""
-    if _FRAMEWORK_RE.search(text) or len(_NUMBERED_STEP_RE.findall(text)) >= 2:
-        return ChunkType.FRAMEWORK
-    if _QUOTE_RE.search(text):
-        return ChunkType.QUOTE
-    if _STAT_RE.search(text) or len(re.findall(r"\b\d+(?:\.\d+)?\b", text)) >= 2:
-        return ChunkType.STAT
-    return ChunkType.GENERAL
-
-
-def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float, str]]:
-    """Parse & chunk a ContextSource via xberg into (heading, content, signal_score, chunk_type)."""
+def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
+    """Parse & chunk a ContextSource via xberg into (heading, content, signal_score)."""
     config = xberg.ExtractionConfig(
         output_format="markdown",
         chunking=xberg.ChunkingConfig(max_characters=800, overlap=100),
@@ -103,21 +87,14 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float, str
     if not raw_chunks and doc.content and doc.content.strip():
         raw_chunks = [doc.content.strip()]
 
-    results: list[tuple[str, str, float, str]] = []
+    results: list[tuple[str, str, float]] = []
     current_heading = ""
     for raw in raw_chunks:
         cleaned = raw.strip()
         heading = _extract_heading(cleaned)
         if heading:
             current_heading = heading
-        results.append(
-            (
-                current_heading,
-                cleaned,
-                _signal_score(cleaned),
-                classify_chunk_type(cleaned),
-            )
-        )
+        results.append((current_heading, cleaned, _signal_score(cleaned)))
     return results
 
 
@@ -210,12 +187,11 @@ def ingest_source(source: ContextSource) -> int:
                 campaign_id=lib.campaign_id,
                 chunk_index=idx,
                 heading=heading,
-                chunk_type=chunk_type,
                 content=content,
                 char_count=len(content),
                 signal_score=score,
             )
-            for idx, (heading, content, score, chunk_type) in enumerate(extracted)
+            for idx, (heading, content, score) in enumerate(extracted)
         ]
         if rows:
             ContextChunk.objects.bulk_create(rows)

@@ -114,13 +114,6 @@ class ContextSource(BaseModel):
         return self.library.organization
 
 
-class ChunkType(models.TextChoices):
-    GENERAL = "general", "General"
-    STAT = "stat", "Stat"
-    QUOTE = "quote", "Quote"
-    FRAMEWORK = "framework", "Framework"
-
-
 class ContextChunk(BaseModel):
     """Searchable chunk parsed via xberg and indexed in ParadeDB (partitioned by org)."""
 
@@ -138,9 +131,6 @@ class ContextChunk(BaseModel):
     campaign_id = models.UUIDField(null=True, blank=True)
     chunk_index = models.PositiveIntegerField()
     heading = models.CharField(max_length=200, blank=True)
-    chunk_type = models.CharField(
-        max_length=20, choices=ChunkType.choices, default=ChunkType.GENERAL
-    )
     content = models.TextField()
     char_count = models.PositiveIntegerField()
     signal_score = models.FloatField(default=1.0)
@@ -166,7 +156,6 @@ class ContextChunk(BaseModel):
                         )
                     },
                     "role": {"tokenizer": Tokenizer.literal()},
-                    "chunk_type": {"tokenizer": Tokenizer.literal()},
                     "organization_id": {},
                     "library_id": {},
                     "brand_id": {},

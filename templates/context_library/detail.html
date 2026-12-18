@@ -13,11 +13,8 @@
             <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
         </div>
         {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
-        {% if topics or type_counts %}
+        {% if topics %}
             <div class="flex flex-wrap items-center gap-1.5 pt-2">
-                {% for tc in type_counts %}
-                    <c-badge variant="outline">{{ tc.chunk_type|title }}: {{ tc.count }}</c-badge>
-                {% endfor %}
                 {% for topic in topics %}
                     <c-badge variant="secondary">{{ topic.label }}</c-badge>
                 {% endfor %}
@@ -78,7 +75,6 @@
                 {% for chunk in chunks %}
                     <li class="space-y-1 px-4 py-3">
                         <div class="flex flex-wrap items-center gap-2">
-                            <c-badge variant="outline">{{ chunk.get_chunk_type_display }}</c-badge>
                             <span class="text-xs font-medium">{{ chunk.source.title }} #{{ chunk.chunk_index }}</span>
                             {% if chunk.heading %}<span class="text-muted-foreground text-xs">· {{ chunk.heading }}</span>{% endif %}
                             <span class="text-muted-foreground text-xs">· {{ chunk.char_count }} chars</span>
