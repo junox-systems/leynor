@@ -1,0 +1,18 @@
+{% extends "base_app.html" %}
+
+{% block title %}{{ source.title }} — {{ library.name }} — {{ app_name }}{% endblock %}
+{% block page_title %}{{ source.title }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <c-breadcrumb back="{{ library.name }}" back_url="{% url 'context_library_detail' library.pk %}" current="{{ source.title }}" />
+
+    <c-card title="{{ source.title }}" description="{{ source.get_status_display }} · {{ source.chunk_count }} chunks">
+        {% if source.status == 'failed' and source.error_message %}
+            <c-alert variant="destructive">{{ source.error_message }}</c-alert>
+        {% else %}
+            <p class="text-muted-foreground text-sm">Chunk inspection view coming soon.</p>
+        {% endif %}
+    </c-card>
+</div>
+{% endblock %}

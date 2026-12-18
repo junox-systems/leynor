@@ -141,9 +141,19 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     lib = ContextLibrary.objects.get(name="Brand Strategy")
 
     detail_url = reverse("context_library_detail", args=[lib.pk])
-    # Blank title infers from uploaded filename, and user can rename later
+    assert client.get(detail_url).status_code == 200
+
+    add_url = reverse("context_library_add_sources", args=[lib.pk])
+    add_res = client.get(add_url)
+    assert add_res.status_code == 200
+    assert b"context_library/SourceUploader" in add_res.content
+
+    upload_url = reverse("context_source_upload", args=[lib.pk])
+    assert client.post(upload_url).status_code == 400
+
+    # Upload infers title from filename and queues ingestion
     ing_res = client.post(
-        detail_url,
+        upload_url,
         {
             "file": SimpleUploadedFile(
                 "No-Bullshit-Strategy.md",
@@ -151,10 +161,11 @@ def test_context_library_views_and_tenancy(client, ctx_env):
             ),
         },
     )
-    assert ing_res.status_code == 302
+    assert ing_res.status_code == 201
     assert lib.sources.count() == 1
     src = lib.sources.first()
     assert src.title == "No Bullshit Strategy"
+    assert client.get(reverse("context_source_detail", args=[lib.pk, src.pk])).status_code == 200
 
     rename_res = client.post(
         reverse("context_source_rename", args=[lib.pk, src.pk]),

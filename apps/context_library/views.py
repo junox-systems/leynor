@@ -1,20 +1,26 @@
 """ContextLibrary views: manage Synthesizer (How) & Content (What) libraries."""
 
+from pathlib import Path
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import connection
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_http_methods
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods, require_POST
 from django_q.tasks import async_task
 from paradedb import Boost, MatchAny, ParadeDB, Score, Snippet
 
 from apps.orgs.rbac import current_session
 
-from .forms import ContextLibraryForm, ContextSourceForm
+from .forms import ContextLibraryForm
 from .ingest import rebuild_library_topics
 from .models import ContextChunk, ContextLibrary, ContextRole, ContextSource, SourceStatus
+
+MAX_UPLOAD_FILES = 10
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 
 def _organization(request):
@@ -99,27 +105,8 @@ def library_new(request):
 
 
 @login_required
-@require_http_methods(["GET", "POST"])
 def library_detail(request, pk):
     library = _library(request, pk)
-    form = ContextSourceForm(
-        request.POST or None,
-        request.FILES or None,
-        library=library,
-    )
-    if request.method == "POST" and form.is_valid():
-        source = form.save()
-        source.refresh_from_db()
-        if source.status == SourceStatus.READY:
-            messages.success(
-                request, f"Ingested '{source.title}' ({source.chunk_count} chunks)."
-            )
-        elif source.status == SourceStatus.FAILED:
-            messages.error(request, f"Failed to ingest '{source.title}': {source.error_message}")
-        else:
-            messages.info(request, f"Queued '{source.title}' for ingestion.")
-        return redirect("context_library_detail", pk=library.pk)
-
     return render(
         request,
         "context_library/detail.html",
@@ -127,9 +114,59 @@ def library_detail(request, pk):
             "library": library,
             "sources": library.sources.all(),
             "topics": library.topics.all(),
-            "chunks": library.chunks.select_related("source")[:24],
-            "form": form,
         },
+    )
+
+
+@login_required
+def library_add_sources(request, pk):
+    library = _library(request, pk)
+    upload_config = {
+        "libraryUrl": reverse("context_library_detail", args=[library.pk]),
+        "uploadUrl": reverse("context_source_upload", args=[library.pk]),
+        "maxFiles": MAX_UPLOAD_FILES,
+        "maxBytes": MAX_UPLOAD_BYTES,
+    }
+    return render(
+        request,
+        "context_library/add_sources.html",
+        {"library": library, "upload_config": upload_config},
+    )
+
+
+@login_required
+@require_POST
+def source_upload(request, pk):
+    library = _library(request, pk)
+    uploaded = request.FILES.get("file")
+    if uploaded is None:
+        return JsonResponse({"error": "No file provided."}, status=400)
+    if uploaded.size > MAX_UPLOAD_BYTES:
+        return JsonResponse({"error": "File exceeds 100 MB limit."}, status=400)
+
+    stem = Path(uploaded.name).stem.replace("-", " ").replace("_", " ").strip()
+    title = stem[:160] or "Untitled source"
+    source = ContextSource.objects.create(
+        library=library,
+        title=title,
+        file=uploaded,
+        status=SourceStatus.PENDING,
+    )
+    async_task("apps.context_library.tasks.ingest_source_task", str(source.pk))
+    return JsonResponse(
+        {"id": str(source.pk), "title": source.title, "status": source.status},
+        status=201,
+    )
+
+
+@login_required
+def source_detail(request, pk, source_pk):
+    library = _library(request, pk)
+    source = get_object_or_404(ContextSource, pk=source_pk, library=library)
+    return render(
+        request,
+        "context_library/source_detail.html",
+        {"library": library, "source": source},
     )
 
 
