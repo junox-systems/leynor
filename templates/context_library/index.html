@@ -15,41 +15,6 @@
         <c-btn href="{% url 'context_library_new' %}">New library</c-btn>
     </header>
 
-    <c-card title="Search &amp; Filter">
-        <form method="get" class="flex flex-wrap items-center gap-3">
-            <select name="role" class="select w-auto">
-                <option value="">All roles</option>
-                {% for val, label in roles %}
-                    <option value="{{ val }}" {% if active_role == val %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-            <input type="search" name="q" value="{{ query }}" placeholder="Search indexed chunks (ParadeDB BM25)..." class="input w-72">
-            <c-btn type="submit" variant="outline" size="sm">Search</c-btn>
-        </form>
-    </c-card>
-
-    {% if search_hits %}
-        <section class="space-y-3">
-            <h3 class="text-sm font-semibold">Search results ({{ search_hits|length }})</h3>
-            <ul class="divide-border divide-y rounded-lg border">
-                {% for chunk in search_hits %}
-                    <li class="space-y-1 px-4 py-3">
-                        <div class="flex items-center gap-2">
-                            <c-badge variant="outline">{{ chunk.library.get_role_display }}</c-badge>
-                            <a href="{% url 'context_library_detail' chunk.library_id %}" class="text-sm font-medium hover:underline">
-                                {{ chunk.source.title }}
-                            </a>
-                            {% if chunk.heading %}
-                                <span class="text-muted-foreground text-xs">· {{ chunk.heading }}</span>
-                            {% endif %}
-                        </div>
-                        <p class="text-muted-foreground text-sm">{{ chunk.content|truncatechars:240 }}</p>
-                    </li>
-                {% endfor %}
-            </ul>
-        </section>
-    {% endif %}
-
     <section class="space-y-3" aria-labelledby="libs-title">
         <h3 id="libs-title" class="text-sm font-semibold">Libraries</h3>
         {% if libraries %}
@@ -58,16 +23,19 @@
                     <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
                         <div class="space-y-1">
                             <div class="flex flex-wrap items-center gap-2">
-                                <c-badge variant="outline">{{ lib.get_role_display }}</c-badge>
                                 <a href="{% url 'context_library_detail' lib.pk %}" class="text-sm font-medium underline-offset-4 hover:underline">
                                     {{ lib.name }}
                                 </a>
                                 {% if lib.brand %}<span class="text-muted-foreground text-xs">· {{ lib.brand.name }}</span>{% endif %}
                                 {% if lib.campaign %}<span class="text-muted-foreground text-xs">· {{ lib.campaign.title }}</span>{% endif %}
+                                <span class="text-muted-foreground text-xs">· {{ lib.source_count }} sources · {{ lib.chunk_count }} chunks</span>
                             </div>
                             {% if lib.description %}<p class="text-muted-foreground text-sm">{{ lib.description }}</p>{% endif %}
                         </div>
-                        <c-btn href="{% url 'context_library_detail' lib.pk %}" variant="outline" size="sm">Open</c-btn>
+                        <div class="ml-auto flex shrink-0 items-center gap-2">
+                            <c-badge variant="outline">{{ lib.get_role_display }}</c-badge>
+                            <c-btn href="{% url 'context_library_detail' lib.pk %}" variant="outline" size="sm">Open</c-btn>
+                        </div>
                     </li>
                 {% endfor %}
             </ul>

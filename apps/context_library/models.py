@@ -26,6 +26,7 @@ class PostgresParadeDBIndex(ParadeDBIndex):
 class ContextRole(models.TextChoices):
     SYNTHESIZER = "synthesizer", "Synthesizer (How)"
     CONTENT = "content", "Content (What)"
+    BOTH = "both", "Both (How & What)"
 
 
 class ContextLibraryQuerySet(models.QuerySet):
@@ -80,16 +81,29 @@ class ContextLibrary(BaseModel):
             raise ValidationError("Campaign must belong to the same organization.")
 
 
+class SourceStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    PROCESSING = "processing", "Processing"
+    READY = "ready", "Ready"
+    FAILED = "failed", "Failed"
+
+
 class ContextSource(BaseModel):
-    """One document, book, note, or URL inside a ContextLibrary."""
+    """One document, book, or note inside a ContextLibrary."""
 
     library = models.ForeignKey(
         ContextLibrary, on_delete=models.CASCADE, related_name="sources"
     )
     title = models.CharField(max_length=160)
     body = models.TextField(blank=True)
-    source_url = models.URLField(blank=True)
     file = models.FileField(upload_to="context/", blank=True)
+    status = models.CharField(
+        max_length=20, choices=SourceStatus.choices, default=SourceStatus.PENDING
+    )
+    error_message = models.TextField(blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    processing_started_at = models.DateTimeField(null=True, blank=True)
+    last_indexed_at = models.DateTimeField(null=True, blank=True)
     chunk_count = models.PositiveIntegerField(default=0)
 
     class Meta(BaseModel.Meta):
@@ -134,8 +148,16 @@ class ContextChunk(BaseModel):
                 partition_by=["organization_id"],
                 fields={
                     "id": {},
-                    "content": {"tokenizer": Tokenizer.unicode_words()},
-                    "heading": {"tokenizer": Tokenizer.unicode_words()},
+                    "content": {
+                        "tokenizer": Tokenizer.unicode_words(
+                            {"stemmer": "english", "stopwords_language": "english"}
+                        )
+                    },
+                    "heading": {
+                        "tokenizer": Tokenizer.unicode_words(
+                            {"stemmer": "english", "stopwords_language": "english"}
+                        )
+                    },
                     "role": {"tokenizer": Tokenizer.literal()},
                     "organization_id": {},
                     "library_id": {},
@@ -151,30 +173,25 @@ class ContextChunk(BaseModel):
         return f"{self.source.title} #{self.chunk_index}"
 
 
-class ContextTopic(BaseModel):
-    """Classical TF-IDF keyword cluster inside a ContextLibrary (bridges vocab without vectors)."""
+class RetrievalLog(BaseModel):
+    """Compact retrieval audit log (UUIDs + scores only; 180-day default retention)."""
 
-    library = models.ForeignKey(
-        ContextLibrary, on_delete=models.CASCADE, related_name="topics"
+    organization = models.ForeignKey(
+        "orgs.Organization", on_delete=models.CASCADE, related_name="retrieval_logs"
     )
-    label = models.CharField(max_length=120)
-    keywords = models.JSONField(default=list)
+    query = models.CharField(max_length=500)
+    caller = models.CharField(max_length=80, blank=True)
+    brand_id = models.UUIDField(null=True, blank=True)
+    campaign_id = models.UUIDField(null=True, blank=True)
+    returned_chunk_ids = models.JSONField(default=list)
+    scores = models.JSONField(default=list)
+    total_chars = models.PositiveIntegerField(default=0)
 
     class Meta(BaseModel.Meta):
-        ordering = ["label"]
+        ordering = ["-created_at"]
 
     def __str__(self):
-        return self.label
-
-
-class ChunkTopic(BaseModel):
-    chunk = models.ForeignKey(
-        ContextChunk, on_delete=models.CASCADE, related_name="topic_links"
-    )
-    topic = models.ForeignKey(
-        ContextTopic, on_delete=models.CASCADE, related_name="chunk_links"
-    )
-    score = models.FloatField(default=1.0)
+        return f"{self.query[:40]} ({len(self.returned_chunk_ids)} chunks)"
 
 
 auditlog.register(ContextLibrary)

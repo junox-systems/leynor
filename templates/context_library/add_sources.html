@@ -1,0 +1,19 @@
+{% extends "base_app.html" %}
+
+{% block title %}Add sources — {{ library.name }} — {{ app_name }}{% endblock %}
+{% block page_title %}Add sources{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <c-breadcrumb back="{{ library.name }}" back_url="{% url 'context_library_detail' library.pk %}" current="Add sources" />
+
+    <c-card title="Add sources to {{ library.name }}" description="Select up to 10 files (max 100 MB each). Each file uploads independently and queues for ingestion automatically.">
+        {{ upload_config|json_script:"source-upload-config" }}
+        <div
+            data-controller="svelte-bridge"
+            data-svelte-bridge-component-value="context_library/SourceUploader"
+            data-svelte-bridge-props-id-value="source-upload-config"
+        ></div>
+    </c-card>
+</div>
+{% endblock %}

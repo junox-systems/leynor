@@ -7,50 +7,63 @@
 <div class="space-y-8">
     <c-breadcrumb back="Context Library" back_url="{% url 'context_library' %}" current="{{ library.name }}" />
 
-    <header class="space-y-1">
-        <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-2xl font-semibold tracking-tight">{{ library.name }}</h2>
-            <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
-        </div>
-        {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
-        {% if topics %}
-            <div class="flex flex-wrap gap-1 pt-2">
-                {% for topic in topics %}
-                    <c-badge variant="secondary">{{ topic.label }}</c-badge>
-                {% endfor %}
+    <header class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-2xl font-semibold tracking-tight">{{ library.name }}</h2>
+                <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
             </div>
-        {% endif %}
+            {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
+        </div>
+        <c-btn href="{% url 'context_library_add_sources' library.pk %}">Add sources</c-btn>
     </header>
-
-    <c-card title="Add source" description="Paste markdown/notes or upload PDF, EPUB, DOCX, Markdown, or text (parsed &amp; chunked via xberg).">
-        <c-form enctype="multipart/form-data">
-            <c-fields :form="form" />
-            <c-btn type="submit">Ingest source</c-btn>
-        </c-form>
-    </c-card>
 
     <section class="space-y-3" aria-labelledby="sources-title">
         <h3 id="sources-title" class="text-sm font-semibold">Sources ({{ sources|length }})</h3>
         {% if sources %}
             <ul class="divide-border divide-y rounded-lg border">
                 {% for src in sources %}
-                    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <c-form action="{% url 'context_source_rename' library.pk src.pk %}" class="flex items-center gap-2">
-                                <input type="text" name="title" value="{{ src.title }}" class="input w-64" aria-label="Source title">
-                                <c-btn type="submit" variant="ghost" size="sm">Rename</c-btn>
-                            </c-form>
-                            <span class="text-muted-foreground text-xs">· {{ src.chunk_count }} chunks</span>
+                    <li class="space-y-2 px-4 py-3">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <a href="{% url 'context_source_detail' library.pk src.pk %}" class="text-sm font-medium underline-offset-4 hover:underline">
+                                    {{ src.title }}
+                                </a>
+                                <c-badge variant="{% if src.status == 'failed' %}destructive{% elif src.status == 'ready' %}secondary{% else %}outline{% endif %}">
+                                    {{ src.get_status_display }}
+                                </c-badge>
+                                <span class="text-muted-foreground text-xs">· {{ src.chunk_count }} chunks</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                {% if src.status == 'failed' or src.status == 'ready' %}
+                                    <c-form action="{% url 'context_source_retry' library.pk src.pk %}">
+                                        <c-btn type="submit" variant="ghost" size="sm">Re-index</c-btn>
+                                    </c-form>
+                                {% endif %}
+                                <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
+                                    <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
+                                </c-form>
+                            </div>
                         </div>
-                        <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
-                            <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
-                        </c-form>
+                        {% if src.status == 'failed' and src.error_message %}
+                            <p class="text-destructive text-xs">{{ src.error_message }}</p>
+                        {% endif %}
                     </li>
                 {% endfor %}
             </ul>
         {% else %}
             <p class="text-muted-foreground text-sm">No sources ingested yet.</p>
         {% endif %}
+    </section>
+
+    <section class="border-destructive/30 flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4" aria-labelledby="danger-title">
+        <div>
+            <h3 id="danger-title" class="text-destructive text-sm font-semibold">Danger zone</h3>
+            <p class="text-muted-foreground text-xs">Permanently delete this library, all sources, and all indexed chunks.</p>
+        </div>
+        <c-form action="{% url 'context_library_delete' library.pk %}">
+            <c-btn type="submit" variant="destructive" size="sm">Delete library</c-btn>
+        </c-form>
     </section>
 </div>
 {% endblock %}

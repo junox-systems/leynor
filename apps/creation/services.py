@@ -79,6 +79,7 @@ def _build_brief(carousel: Carousel) -> str:
             organization=carousel.organization,
             brand=brand,
             campaign=campaign,
+            caller="creation.carousel",
         )
         blocks = pack.as_prompt_blocks()
         if blocks:

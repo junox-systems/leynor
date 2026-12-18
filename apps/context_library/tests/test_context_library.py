@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.brands.models import Brand
 from apps.context_library.ingest import ingest_source
@@ -10,9 +13,10 @@ from apps.context_library.models import (
     ContextLibrary,
     ContextRole,
     ContextSource,
-    ContextTopic,
+    SourceStatus,
 )
 from apps.context_library.services import ContextPack, select_for_pack
+from apps.context_library.tasks import ingest_source_task, reap_stuck_sources
 from apps.orgs.models import Membership, Organization, Role
 from apps.orgs.rbac import assign_user
 from apps.users.models import User
@@ -72,7 +76,6 @@ def test_xberg_ingest_creates_chunks_and_topics(ctx_env):
     count = ingest_source(src)
     assert count >= 1
     assert ContextChunk.objects.filter(source=src).count() == count
-    assert ContextTopic.objects.filter(library=lib).exists()
 
     # File upload via xberg
     file_src = ContextSource.objects.create(
@@ -134,9 +137,19 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     lib = ContextLibrary.objects.get(name="Brand Strategy")
 
     detail_url = reverse("context_library_detail", args=[lib.pk])
-    # Blank title infers from uploaded filename, and user can rename later
+    assert client.get(detail_url).status_code == 200
+
+    add_url = reverse("context_library_add_sources", args=[lib.pk])
+    add_res = client.get(add_url)
+    assert add_res.status_code == 200
+    assert b"context_library/SourceUploader" in add_res.content
+
+    upload_url = reverse("context_source_upload", args=[lib.pk])
+    assert client.post(upload_url).status_code == 400
+
+    # Upload infers title from filename and queues ingestion
     ing_res = client.post(
-        detail_url,
+        upload_url,
         {
             "file": SimpleUploadedFile(
                 "No-Bullshit-Strategy.md",
@@ -144,10 +157,11 @@ def test_context_library_views_and_tenancy(client, ctx_env):
             ),
         },
     )
-    assert ing_res.status_code == 302
+    assert ing_res.status_code == 201
     assert lib.sources.count() == 1
     src = lib.sources.first()
     assert src.title == "No Bullshit Strategy"
+    assert client.get(reverse("context_source_detail", args=[lib.pk, src.pk])).status_code == 200
 
     rename_res = client.post(
         reverse("context_source_rename", args=[lib.pk, src.pk]),
@@ -156,9 +170,101 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     assert rename_res.status_code == 302
     src.refresh_from_db()
     assert src.title == "Positioning Playbook"
+    assert src.status == SourceStatus.READY
+    assert src.last_indexed_at is not None
+
+    # Re-index / retry transitions cleanly
+    retry_res = client.post(reverse("context_source_retry", args=[lib.pk, src.pk]))
+    assert retry_res.status_code == 302
+    src.refresh_from_db()
+    assert src.status == SourceStatus.READY
+
+    # Delete removes source and its chunks
+    del_res = client.post(reverse("context_source_delete", args=[lib.pk, src.pk]))
+    assert del_res.status_code == 302
+    assert not ContextSource.objects.filter(pk=src.pk).exists()
+
+    # Delete library removes library and redirects to index
+    lib_del_res = client.post(reverse("context_library_delete", args=[lib.pk]))
+    assert lib_del_res.status_code == 302
+    assert not ContextLibrary.objects.filter(pk=lib.pk).exists()
 
     # Cross-org library returns 404
     other_lib = ContextLibrary.objects.create(
         organization=ctx_env["other_org"], name="Secret", role=ContextRole.CONTENT
     )
     assert client.get(reverse("context_library_detail", args=[other_lib.pk])).status_code == 404
+
+
+@pytest.mark.django_db
+def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Faulty", role=ContextRole.CONTENT
+    )
+    src = ContextSource.objects.create(library=lib, title="Bad File", body="hello")
+
+    def boom(_src, **_kw):
+        raise RuntimeError("corrupt stream")
+
+    monkeypatch.setattr("apps.context_library.tasks.ingest_source", boom)
+    assert ingest_source_task(str(src.pk)) == 0
+    src.refresh_from_db()
+    assert src.status == SourceStatus.FAILED
+    assert "corrupt stream" in src.error_message
+
+
+@pytest.mark.django_db
+def test_rake_keyphrases_and_small_chunks(ctx_env):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="RAKE Test", role=ContextRole.CONTENT
+    )
+    long_section = " ".join(["Carousel retention hooks drive organic reach."] * 40)
+    src = ContextSource.objects.create(
+        library=lib,
+        title="Hooks",
+        body=f"# Organic Reach\n\n{long_section}",
+    )
+    count = ingest_source(src)
+    assert count >= 2
+    assert all(c.char_count <= 950 for c in src.chunks.all())
+    assert all(c.heading == "Organic Reach" for c in src.chunks.all())
+
+
+@pytest.mark.django_db
+def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Queue Lib", role=ContextRole.CONTENT
+    )
+    already_running = ContextSource.objects.create(
+        library=lib,
+        title="Running",
+        body="Body",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now() - timedelta(minutes=20),
+    )
+    recent = ContextSource.objects.create(
+        library=lib,
+        title="Recent",
+        body="Body",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now() - timedelta(minutes=2),
+    )
+    exhausted = ContextSource.objects.create(
+        library=lib,
+        title="Exhausted",
+        body="Body",
+        status=SourceStatus.FAILED,
+        attempts=3,
+    )
+
+    # Atomic claim rejects already-PROCESSING and attempt-exhausted rows.
+    assert ingest_source_task(str(already_running.pk)) == 0
+    assert ingest_source_task(str(exhausted.pk)) == 0
+
+    # Reaper marks stale PROCESSING row FAILED, leaves recent row untouched.
+    assert reap_stuck_sources(minutes=15) == 1
+    already_running.refresh_from_db()
+    recent.refresh_from_db()
+    assert already_running.status == SourceStatus.FAILED
+    assert already_running.error_message == "timed out"
+    assert recent.status == SourceStatus.PROCESSING
