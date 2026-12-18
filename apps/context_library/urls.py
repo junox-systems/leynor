@@ -12,6 +12,11 @@ urlpatterns = [
         name="context_source_rename",
     ),
     path(
+        "<uuid:pk>/sources/<uuid:source_pk>/retry/",
+        views.source_retry,
+        name="context_source_retry",
+    ),
+    path(
         "<uuid:pk>/sources/<uuid:source_pk>/delete/",
         views.source_delete,
         name="context_source_delete",

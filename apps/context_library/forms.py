@@ -2,12 +2,13 @@ from pathlib import Path
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django_q.tasks import async_task
 
 from apps.brands.models import Brand
 from apps.campaigns.models import Campaign
 
-from .ingest import _extract_heading, ingest_source
-from .models import ContextLibrary, ContextSource
+from .ingest import _extract_heading
+from .models import ContextLibrary, ContextSource, SourceStatus
 
 
 class ContextLibraryForm(forms.ModelForm):
@@ -50,11 +51,10 @@ class ContextSourceForm(forms.ModelForm):
         required=False,
         help_text="Optional. Leave blank to infer from the uploaded filename or first heading.",
     )
-    source_url = forms.URLField(required=False, assume_scheme="https")
 
     class Meta:
         model = ContextSource
-        fields = ["title", "body", "file", "source_url"]
+        fields = ["title", "body", "file"]
         widgets = {"body": forms.Textarea(attrs={"rows": 5})}
 
     def __init__(self, *args, library=None, **kwargs):
@@ -80,8 +80,9 @@ class ContextSourceForm(forms.ModelForm):
     def save(self, commit=True):
         obj = super().save(commit=False)
         obj.library = self.library
+        obj.status = SourceStatus.PENDING
         obj.title = (self.cleaned_data.get("title") or "").strip() or self._infer_title(obj)
         if commit:
             obj.save()
-            ingest_source(obj)
+            async_task("apps.context_library.tasks.ingest_source_task", str(obj.pk))
         return obj

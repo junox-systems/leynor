@@ -6,12 +6,14 @@ from django.db import connection
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
+from django_q.tasks import async_task
 from paradedb import MatchAny, ParadeDB, Score, Snippet
 
 from apps.orgs.rbac import current_session
 
 from .forms import ContextLibraryForm, ContextSourceForm
-from .models import ContextChunk, ContextLibrary, ContextRole, ContextSource
+from .ingest import rebuild_library_topics
+from .models import ContextChunk, ContextLibrary, ContextRole, ContextSource, SourceStatus
 
 
 def _organization(request):
@@ -96,9 +98,15 @@ def library_detail(request, pk):
     )
     if request.method == "POST" and form.is_valid():
         source = form.save()
-        messages.success(
-            request, f"Ingested '{source.title}' ({source.chunk_count} chunks)."
-        )
+        source.refresh_from_db()
+        if source.status == SourceStatus.READY:
+            messages.success(
+                request, f"Ingested '{source.title}' ({source.chunk_count} chunks)."
+            )
+        elif source.status == SourceStatus.FAILED:
+            messages.error(request, f"Failed to ingest '{source.title}': {source.error_message}")
+        else:
+            messages.info(request, f"Queued '{source.title}' for ingestion.")
         return redirect("context_library_detail", pk=library.pk)
 
     return render(
@@ -128,11 +136,25 @@ def source_rename(request, pk, source_pk):
 
 @login_required
 @require_http_methods(["POST"])
+def source_retry(request, pk, source_pk):
+    library = _library(request, pk)
+    source = get_object_or_404(ContextSource, pk=source_pk, library=library)
+    source.status = SourceStatus.PENDING
+    source.error_message = ""
+    source.save(update_fields=["status", "error_message", "updated_at"])
+    async_task("apps.context_library.tasks.ingest_source_task", str(source.pk))
+    messages.info(request, f"Re-queued '{source.title}' for ingestion.")
+    return redirect("context_library_detail", pk=library.pk)
+
+
+@login_required
+@require_http_methods(["POST"])
 def source_delete(request, pk, source_pk):
     library = _library(request, pk)
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
     if source.file:
         source.file.delete(save=False)
     source.delete()
+    rebuild_library_topics(library)
     messages.success(request, f"Removed '{source.title}'.")
     return redirect("context_library_detail", pk=library.pk)

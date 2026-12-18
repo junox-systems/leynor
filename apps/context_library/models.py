@@ -80,16 +80,27 @@ class ContextLibrary(BaseModel):
             raise ValidationError("Campaign must belong to the same organization.")
 
 
+class SourceStatus(models.TextChoices):
+    PENDING = "pending", "Pending"
+    PROCESSING = "processing", "Processing"
+    READY = "ready", "Ready"
+    FAILED = "failed", "Failed"
+
+
 class ContextSource(BaseModel):
-    """One document, book, note, or URL inside a ContextLibrary."""
+    """One document, book, or note inside a ContextLibrary."""
 
     library = models.ForeignKey(
         ContextLibrary, on_delete=models.CASCADE, related_name="sources"
     )
     title = models.CharField(max_length=160)
     body = models.TextField(blank=True)
-    source_url = models.URLField(blank=True)
     file = models.FileField(upload_to="context/", blank=True)
+    status = models.CharField(
+        max_length=20, choices=SourceStatus.choices, default=SourceStatus.PENDING
+    )
+    error_message = models.TextField(blank=True)
+    last_indexed_at = models.DateTimeField(null=True, blank=True)
     chunk_count = models.PositiveIntegerField(default=0)
 
     class Meta(BaseModel.Meta):

@@ -1,0 +1,37 @@
+"""Background tasks for ContextLibrary ingestion via django-q2."""
+
+from __future__ import annotations
+
+from django.db import OperationalError
+from django.utils import timezone
+
+from apps.core.tasks import retry
+
+from .ingest import ingest_source
+from .models import ContextSource, SourceStatus
+
+
+@retry(OperationalError, TimeoutError, retries=3)
+def ingest_source_task(source_id: str) -> int:
+    """Transition ContextSource through FSM (pending -> processing -> ready|failed)."""
+    source = ContextSource.objects.select_related("library").filter(pk=source_id).first()
+    if source is None:
+        return 0
+
+    source.status = SourceStatus.PROCESSING
+    source.error_message = ""
+    source.save(update_fields=["status", "error_message", "updated_at"])
+
+    try:
+        count = ingest_source(source)
+    except Exception as exc:
+        source.status = SourceStatus.FAILED
+        source.error_message = str(exc)[:500]
+        source.save(update_fields=["status", "error_message", "updated_at"])
+        return 0
+
+    source.status = SourceStatus.READY
+    source.error_message = ""
+    source.last_indexed_at = timezone.now()
+    source.save(update_fields=["status", "error_message", "last_indexed_at", "updated_at"])
+    return count

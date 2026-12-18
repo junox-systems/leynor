@@ -166,7 +166,11 @@ def ingest_source(source: ContextSource) -> int:
         ]
         if rows:
             ContextChunk.objects.bulk_create(rows)
+        update_fields = ["chunk_count", "updated_at"]
+        if source.title == "Untitled source" and rows and rows[0].heading:
+            source.title = rows[0].heading[:160]
+            update_fields.append("title")
         source.chunk_count = len(rows)
-        source.save(update_fields=["chunk_count", "updated_at"])
+        source.save(update_fields=update_fields)
         rebuild_library_topics(lib)
     return len(rows)

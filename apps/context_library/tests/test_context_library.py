@@ -11,8 +11,10 @@ from apps.context_library.models import (
     ContextRole,
     ContextSource,
     ContextTopic,
+    SourceStatus,
 )
 from apps.context_library.services import ContextPack, select_for_pack
+from apps.context_library.tasks import ingest_source_task
 from apps.orgs.models import Membership, Organization, Role
 from apps.orgs.rbac import assign_user
 from apps.users.models import User
@@ -156,9 +158,39 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     assert rename_res.status_code == 302
     src.refresh_from_db()
     assert src.title == "Positioning Playbook"
+    assert src.status == SourceStatus.READY
+    assert src.last_indexed_at is not None
+
+    # Re-index / retry transitions cleanly
+    retry_res = client.post(reverse("context_source_retry", args=[lib.pk, src.pk]))
+    assert retry_res.status_code == 302
+    src.refresh_from_db()
+    assert src.status == SourceStatus.READY
+
+    # Delete rebuilds topics so no stale topics remain
+    del_res = client.post(reverse("context_source_delete", args=[lib.pk, src.pk]))
+    assert del_res.status_code == 302
+    assert not ContextTopic.objects.filter(library=lib).exists()
 
     # Cross-org library returns 404
     other_lib = ContextLibrary.objects.create(
         organization=ctx_env["other_org"], name="Secret", role=ContextRole.CONTENT
     )
     assert client.get(reverse("context_library_detail", args=[other_lib.pk])).status_code == 404
+
+
+@pytest.mark.django_db
+def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Faulty", role=ContextRole.CONTENT
+    )
+    src = ContextSource.objects.create(library=lib, title="Bad File", body="hello")
+
+    def boom(_src):
+        raise RuntimeError("corrupt stream")
+
+    monkeypatch.setattr("apps.context_library.tasks.ingest_source", boom)
+    assert ingest_source_task(str(src.pk)) == 0
+    src.refresh_from_db()
+    assert src.status == SourceStatus.FAILED
+    assert "corrupt stream" in src.error_message

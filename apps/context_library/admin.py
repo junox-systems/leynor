@@ -11,7 +11,8 @@ class ContextLibraryAdmin(admin.ModelAdmin):
 
 @admin.register(ContextSource)
 class ContextSourceAdmin(admin.ModelAdmin):
-    list_display = ("title", "library", "chunk_count", "created_at")
+    list_display = ("title", "library", "status", "chunk_count", "last_indexed_at", "created_at")
+    list_filter = ("status",)
 
 
 @admin.register(ContextChunk)
