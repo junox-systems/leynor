@@ -34,8 +34,9 @@
             <ul class="divide-border divide-y rounded-lg border">
                 {% for chunk in search_hits %}
                     <li class="space-y-1 px-4 py-3">
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
                             <c-badge variant="outline">{{ chunk.library.get_role_display }}</c-badge>
+                            <c-badge variant="secondary">{{ chunk.get_chunk_type_display }}</c-badge>
                             <a href="{% url 'context_library_detail' chunk.library_id %}" class="text-sm font-medium hover:underline">
                                 {{ chunk.source.title }}
                             </a>
@@ -64,6 +65,7 @@
                                 </a>
                                 {% if lib.brand %}<span class="text-muted-foreground text-xs">· {{ lib.brand.name }}</span>{% endif %}
                                 {% if lib.campaign %}<span class="text-muted-foreground text-xs">· {{ lib.campaign.title }}</span>{% endif %}
+                                <span class="text-muted-foreground text-xs">· {{ lib.source_count }} sources · {{ lib.chunk_count }} chunks</span>
                             </div>
                             {% if lib.description %}<p class="text-muted-foreground text-sm">{{ lib.description }}</p>{% endif %}
                         </div>

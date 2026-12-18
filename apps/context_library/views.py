@@ -3,11 +3,12 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import connection
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 from django_q.tasks import async_task
-from paradedb import MatchAny, ParadeDB, Score, Snippet
+from paradedb import Boost, MatchAny, ParadeDB, Score, Snippet
 
 from apps.orgs.rbac import current_session
 
@@ -43,7 +44,14 @@ def library_index(request):
 
     role = request.GET.get("role", "").strip()
     q = request.GET.get("q", "").strip()
-    libraries = ContextLibrary.objects.for_org(org).select_related("brand", "campaign")
+    libraries = (
+        ContextLibrary.objects.for_org(org)
+        .select_related("brand", "campaign")
+        .annotate(
+            source_count=Count("sources", distinct=True),
+            chunk_count=Count("chunks", distinct=True),
+        )
+    )
     if role in ContextRole.values:
         libraries = libraries.filter(role=role)
 
@@ -53,7 +61,10 @@ def library_index(request):
         if role in ContextRole.values:
             qs = qs.filter(role=role)
         search_hits = list(
-            qs.filter(content=ParadeDB(MatchAny(q)))
+            qs.filter(
+                Q(content=ParadeDB(MatchAny(q)))
+                | Q(heading=ParadeDB(Boost(MatchAny(q), 2.0)))
+            )
             .annotate(score=Score(), snippet=Snippet("content"))
             .select_related("library", "source")
             .order_by("-score")[:15]
@@ -109,6 +120,12 @@ def library_detail(request, pk):
             messages.info(request, f"Queued '{source.title}' for ingestion.")
         return redirect("context_library_detail", pk=library.pk)
 
+    type_counts = list(
+        library.chunks.values("chunk_type")
+        .annotate(count=Count("id"))
+        .order_by("-count", "chunk_type")
+    )
+
     return render(
         request,
         "context_library/detail.html",
@@ -116,6 +133,8 @@ def library_detail(request, pk):
             "library": library,
             "sources": library.sources.all(),
             "topics": library.topics.all(),
+            "type_counts": type_counts,
+            "chunks": library.chunks.select_related("source")[:24],
             "form": form,
         },
     )

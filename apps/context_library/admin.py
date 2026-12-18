@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import ContextChunk, ContextLibrary, ContextSource, ContextTopic
+from .models import ContextChunk, ContextLibrary, ContextSource, ContextTopic, RetrievalLog
 
 
 @admin.register(ContextLibrary)
@@ -24,3 +24,20 @@ class ContextChunkAdmin(admin.ModelAdmin):
 @admin.register(ContextTopic)
 class ContextTopicAdmin(admin.ModelAdmin):
     list_display = ("label", "library")
+
+
+@admin.register(RetrievalLog)
+class RetrievalLogAdmin(admin.ModelAdmin):
+    list_display = ("query", "caller", "organization", "total_chars", "created_at")
+    list_filter = ("caller",)
+    readonly_fields = (
+        "organization",
+        "query",
+        "caller",
+        "brand_id",
+        "campaign_id",
+        "returned_chunk_ids",
+        "scores",
+        "total_chars",
+        "created_at",
+    )

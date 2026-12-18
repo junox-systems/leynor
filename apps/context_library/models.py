@@ -207,5 +207,26 @@ class ChunkTopic(BaseModel):
     score = models.FloatField(default=1.0)
 
 
+class RetrievalLog(BaseModel):
+    """Compact retrieval audit log (UUIDs + scores only; 180-day default retention)."""
+
+    organization = models.ForeignKey(
+        "orgs.Organization", on_delete=models.CASCADE, related_name="retrieval_logs"
+    )
+    query = models.CharField(max_length=500)
+    caller = models.CharField(max_length=80, blank=True)
+    brand_id = models.UUIDField(null=True, blank=True)
+    campaign_id = models.UUIDField(null=True, blank=True)
+    returned_chunk_ids = models.JSONField(default=list)
+    scores = models.JSONField(default=list)
+    total_chars = models.PositiveIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.query[:40]} ({len(self.returned_chunk_ids)} chunks)"
+
+
 auditlog.register(ContextLibrary)
 auditlog.register(ContextSource)

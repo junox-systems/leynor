@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import OperationalError
 from django.utils import timezone
 
 from apps.core.tasks import retry
 
 from .ingest import ingest_source
-from .models import ContextSource, SourceStatus
+from .models import ContextSource, RetrievalLog, SourceStatus
 
 
 @retry(OperationalError, TimeoutError, retries=3)
@@ -35,3 +37,10 @@ def ingest_source_task(source_id: str) -> int:
     source.last_indexed_at = timezone.now()
     source.save(update_fields=["status", "error_message", "last_indexed_at", "updated_at"])
     return count
+
+
+def prune_retrieval_logs(days: int = 180) -> int:
+    """Delete RetrievalLog rows older than `days` (default 180)."""
+    cutoff = timezone.now() - timedelta(days=days)
+    deleted, _ = RetrievalLog.objects.filter(created_at__lt=cutoff).delete()
+    return deleted
