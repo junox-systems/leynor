@@ -14,13 +14,6 @@
                 <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
             </div>
             {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
-            {% if topics %}
-                <div class="flex flex-wrap items-center gap-1.5 pt-2">
-                    {% for topic in topics %}
-                        <c-badge variant="secondary">{{ topic.label }}</c-badge>
-                    {% endfor %}
-                </div>
-            {% endif %}
         </div>
         <c-btn href="{% url 'context_library_add_sources' library.pk %}">Add sources</c-btn>
     </header>

@@ -14,7 +14,6 @@ from django_q.tasks import async_task
 from apps.orgs.rbac import current_session
 
 from .forms import ContextLibraryForm
-from .ingest import rebuild_library_topics
 from .models import ContextLibrary, ContextRole, ContextSource, SourceStatus
 
 MAX_UPLOAD_FILES = 10
@@ -93,7 +92,6 @@ def library_detail(request, pk):
         {
             "library": library,
             "sources": library.sources.all(),
-            "topics": library.topics.all(),
         },
     )
 
@@ -197,6 +195,5 @@ def source_delete(request, pk, source_pk):
     if source.file:
         source.file.delete(save=False)
     source.delete()
-    rebuild_library_topics(library)
     messages.success(request, f"Removed '{source.title}'.")
     return redirect("context_library_detail", pk=library.pk)

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import ContextChunk, ContextLibrary, ContextSource, ContextTopic, RetrievalLog
+from .models import ContextChunk, ContextLibrary, ContextSource, RetrievalLog
 
 
 @admin.register(ContextLibrary)
@@ -19,11 +19,6 @@ class ContextSourceAdmin(admin.ModelAdmin):
 class ContextChunkAdmin(admin.ModelAdmin):
     list_display = ("source", "chunk_index", "role", "char_count", "signal_score")
     list_filter = ("role",)
-
-
-@admin.register(ContextTopic)
-class ContextTopicAdmin(admin.ModelAdmin):
-    list_display = ("label", "library")
 
 
 @admin.register(RetrievalLog)

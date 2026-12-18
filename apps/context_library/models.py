@@ -173,32 +173,6 @@ class ContextChunk(BaseModel):
         return f"{self.source.title} #{self.chunk_index}"
 
 
-class ContextTopic(BaseModel):
-    """Classical TF-IDF keyword cluster inside a ContextLibrary (bridges vocab without vectors)."""
-
-    library = models.ForeignKey(
-        ContextLibrary, on_delete=models.CASCADE, related_name="topics"
-    )
-    label = models.CharField(max_length=120)
-    keywords = models.JSONField(default=list)
-
-    class Meta(BaseModel.Meta):
-        ordering = ["label"]
-
-    def __str__(self):
-        return self.label
-
-
-class ChunkTopic(BaseModel):
-    chunk = models.ForeignKey(
-        ContextChunk, on_delete=models.CASCADE, related_name="topic_links"
-    )
-    topic = models.ForeignKey(
-        ContextTopic, on_delete=models.CASCADE, related_name="chunk_links"
-    )
-    score = models.FloatField(default=1.0)
-
-
 class RetrievalLog(BaseModel):
     """Compact retrieval audit log (UUIDs + scores only; 180-day default retention)."""
 

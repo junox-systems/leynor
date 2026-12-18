@@ -7,19 +7,16 @@ from django.utils import timezone
 import pytest
 
 from apps.context_library.models import (
-    ChunkTopic,
     ContextChunk,
     ContextLibrary,
     ContextRole,
     ContextSource,
-    ContextTopic,
     RetrievalLog,
 )
 from apps.context_library.services import (
     _expand_neighbors,
     _paradedb_candidates,
     _rm3_expand_terms,
-    _topic_boost_ids,
     retrieve,
     select_for_pack,
 )
@@ -176,7 +173,7 @@ def test_paradedb_heading_boost_and_stemmer():
 
 
 @pytest.mark.django_db
-def test_rm3_expansion_and_stem_topic_boost():
+def test_rm3_extracts_frequent_corpus_terms():
     org = Organization.objects.create(name="RM3 Org")
     lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
     src = ContextSource.objects.create(library=lib, title="Guide")
@@ -187,18 +184,10 @@ def test_rm3_expansion_and_stem_topic_boost():
         role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Hook Timing",
-        content="Opening loops boost carousel completion rates and carousel bookmark saves.",
+        content="Opening loops boost carousel completion rates and bookmark saves.",
         char_count=65,
         signal_score=1.2,
     )
-    topic = ContextTopic.objects.create(
-        library=lib, label="retain", keywords=["retain", "loops"]
-    )
-    ChunkTopic.objects.create(chunk=chunk, topic=topic, score=1.5)
-
-    # Inflected query "retaining" matches topic keyword "retain" via 4-char stem prefix.
-    assert chunk.pk in _topic_boost_ids(org, ["retaining"])
-
     chunk2 = ContextChunk.objects.create(
         organization=org,
         library=lib,

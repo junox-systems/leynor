@@ -1,4 +1,4 @@
-"""ParadeDB BM25 + ContextTopic retrieval returning a bounded ContextPack."""
+"""ParadeDB BM25 retrieval returning a bounded ContextPack."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import re
 from django.db.models import Q
 from paradedb import Boost, MatchAll, MatchAny, ParadeDB, Phrase, Score
 
-from .models import ContextChunk, ContextRole, ContextTopic, RetrievalLog
+from .models import ContextChunk, ContextRole, RetrievalLog
 
 logger = logging.getLogger(__name__)
 
@@ -142,62 +142,19 @@ def _paradedb_candidates(base_qs, terms: list[str], *, limit: int) -> list[Conte
     )
 
 
-def _term_matches_keyword(term: str, keyword: str) -> bool:
-    if term == keyword:
-        return True
-    # 4-char prefix handles common English inflections (e.g. retain/retention/retaining).
-    return len(term) >= 4 and len(keyword) >= 4 and term[:4] == keyword[:4]
-
-
-def _topic_boost_ids(organization, terms: list[str], *, brand=None, campaign=None) -> set:
-    if not terms:
-        return set()
-    topics = ContextTopic.objects.filter(library__organization=organization)
-    if brand is not None:
-        topics = topics.filter(Q(library__brand=brand) | Q(library__brand__isnull=True))
-    else:
-        topics = topics.filter(library__brand__isnull=True)
-    if campaign is not None:
-        topics = topics.filter(Q(library__campaign=campaign) | Q(library__campaign__isnull=True))
-    else:
-        topics = topics.filter(library__campaign__isnull=True)
-
-    matched_topic_ids = [
-        t.pk
-        for t in topics.only("id", "keywords")
-        if any(
-            _term_matches_keyword(term, kw)
-            for kw in (t.keywords or [])
-            for term in terms
-        )
-    ]
-    if not matched_topic_ids:
-        return set()
-    return set(
-        ContextChunk.objects.filter(
-            organization_id=organization.pk,
-            topic_links__topic_id__in=matched_topic_ids,
-        ).values_list("pk", flat=True)
-    )
-
-
 def select_for_pack(
     candidates: list[ContextChunk],
     *,
     max_per_source: int,
     max_chars: int,
     limit: int,
-    boosted_ids: set | None = None,
     mmr_lambda: float = 0.7,
 ) -> tuple[list[ContextChunk], int]:
-    """Apply topic boost, 3-gram Jaccard MMR diversity, per-source cap, and char budget."""
+    """Apply 3-gram Jaccard MMR diversity, per-source cap, and char budget."""
     if not candidates:
         return [], 0
-    boosted = boosted_ids or set()
     raw_scores = [
-        (1.0 if c.pk in boosted else 0.0)
-        + float(getattr(c, "bm25", 0.0) or 0.0)
-        + float(c.signal_score) * 0.1
+        float(getattr(c, "bm25", 0.0) or 0.0) + float(c.signal_score) * 0.1
         for c in candidates
     ]
     max_raw = max(raw_scores) or 1.0
@@ -274,11 +231,10 @@ def retrieve(
     expand_neighbors: bool = True,
     caller: str = "",
 ) -> ContextPack:
-    """Query ParadeDB BM25 + ContextTopics and pack Synthesizer (How) + Content (What)."""
+    """Query ParadeDB BM25 and pack Synthesizer (How) + Content (What)."""
     if organization is None:
         return ContextPack()
     terms = _query_terms(query)
-    boosted = _topic_boost_ids(organization, terms, brand=brand, campaign=campaign)
     per_role_limit = max(1, limit // 2)
     per_role_chars = max(500, max_chars // 2)
 
@@ -295,7 +251,6 @@ def retrieve(
         max_per_source=max_per_source,
         max_chars=per_role_chars,
         limit=per_role_limit,
-        boosted_ids=boosted,
     )
     if expand_neighbors:
         synth_chosen, synth_chars = _expand_neighbors(
@@ -316,7 +271,6 @@ def retrieve(
         max_per_source=max_per_source,
         max_chars=per_role_chars,
         limit=per_role_limit,
-        boosted_ids=boosted,
     )
     if expand_neighbors:
         content_chosen, content_chars = _expand_neighbors(

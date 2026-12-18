@@ -1,34 +1,16 @@
-"""Zero-LLM document parsing and chunking via `xberg` + TF-IDF topic clustering."""
+"""Zero-LLM document parsing and chunking via `xberg`."""
 
 from __future__ import annotations
 
 import asyncio
-from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import mimetypes
 from pathlib import Path
-import re
 
 from django.db import transaction
 import xberg
 
-from .models import (
-    ChunkTopic,
-    ContextChunk,
-    ContextLibrary,
-    ContextSource,
-    ContextTopic,
-)
-
-_STOPWORDS = frozenset(
-    {
-        "the", "and", "for", "that", "this", "with", "from", "your", "you", "are",
-        "was", "were", "have", "has", "had", "not", "but", "what", "when", "where",
-        "which", "who", "how", "why", "can", "will", "into", "about", "more", "than",
-        "they", "their", "them", "there", "these", "those", "also", "only", "such",
-        "our", "out", "use", "using", "used", "one", "two", "all", "any", "its",
-    }
-)
+from .models import ContextChunk, ContextSource
 
 
 def _run_async(coro):
@@ -98,81 +80,8 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
     return results
 
 
-def _candidate_phrases(text: str) -> list[list[str]]:
-    """Split text into stopword/punctuation-delimited word runs for RAKE."""
-    phrases: list[list[str]] = []
-    for segment in re.split(r"[\n.!?,;:()\[\]{}\"'/—–-]+", text.lower()):
-        run: list[str] = []
-        for word in re.findall(r"[a-z0-9]+", segment):
-            if len(word) < 3 or word.isdigit() or word in _STOPWORDS:
-                if run:
-                    phrases.append(run)
-                    run = []
-            else:
-                run.append(word)
-        if run:
-            phrases.append(run)
-    return [p[:3] for p in phrases if 1 <= len(p) <= 3]
-
-
-def rebuild_library_topics(library: ContextLibrary, *, max_topics: int = 8) -> None:
-    """Pure-Python RAKE keyphrase extraction inside a ContextLibrary (0 LLM tokens)."""
-    chunks = list(library.chunks.all())
-    library.topics.all().delete()
-    if not chunks:
-        return
-
-    word_freq: Counter[str] = Counter()
-    word_deg: Counter[str] = Counter()
-    chunk_phrases: list[set[str]] = []
-
-    for chunk in chunks:
-        phrases = _candidate_phrases(f"{chunk.heading}. {chunk.content}")
-        joined_set: set[str] = set()
-        for words in phrases:
-            deg = len(words)
-            for w in words:
-                word_freq[w] += 1
-                word_deg[w] += deg
-            joined_set.add(" ".join(words))
-        chunk_phrases.append(joined_set)
-
-    phrase_scores: Counter[str] = Counter()
-    for joined_set in chunk_phrases:
-        for phrase in joined_set:
-            words = phrase.split()
-            score = sum(word_deg[w] / max(1, word_freq[w]) for w in words)
-            if len(words) >= 2:
-                score *= 1.2
-            phrase_scores[phrase] += score
-
-    top_phrases = [p for p, _ in phrase_scores.most_common(max_topics)]
-    if not top_phrases:
-        return
-
-    topics = ContextTopic.objects.bulk_create(
-        [
-            ContextTopic(library=library, label=phrase[:120], keywords=phrase.split())
-            for phrase in top_phrases
-        ]
-    )
-    topic_by_label = {t.label: t for t in topics}
-    links: list[ChunkTopic] = []
-    by_topic: dict[str, list[tuple[ContextChunk, float]]] = defaultdict(list)
-    for chunk, joined_set in zip(chunks, chunk_phrases, strict=True):
-        for phrase in top_phrases:
-            if phrase in joined_set:
-                by_topic[phrase[:120]].append((chunk, phrase_scores[phrase]))
-    for label, pairs in by_topic.items():
-        topic = topic_by_label[label]
-        for chunk, score in pairs:
-            links.append(ChunkTopic(chunk=chunk, topic=topic, score=round(score, 4)))
-    if links:
-        ChunkTopic.objects.bulk_create(links)
-
-
-def ingest_source(source: ContextSource, *, rebuild_topics: bool = True) -> int:
-    """Parse, chunk via xberg, store ContextChunks, and refresh library topics."""
+def ingest_source(source: ContextSource) -> int:
+    """Parse, chunk via xberg, and store ContextChunks."""
     extracted = extract_with_xberg(source)
     lib = source.library
     with transaction.atomic():
@@ -201,6 +110,4 @@ def ingest_source(source: ContextSource, *, rebuild_topics: bool = True) -> int:
             update_fields.append("title")
         source.chunk_count = len(rows)
         source.save(update_fields=update_fields)
-        if rebuild_topics:
-            rebuild_library_topics(lib)
     return len(rows)

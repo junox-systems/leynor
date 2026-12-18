@@ -1,6 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-import threading
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -15,7 +13,6 @@ from apps.context_library.models import (
     ContextLibrary,
     ContextRole,
     ContextSource,
-    ContextTopic,
     SourceStatus,
 )
 from apps.context_library.services import ContextPack, select_for_pack
@@ -79,7 +76,6 @@ def test_xberg_ingest_creates_chunks_and_topics(ctx_env):
     count = ingest_source(src)
     assert count >= 1
     assert ContextChunk.objects.filter(source=src).count() == count
-    assert ContextTopic.objects.filter(library=lib).exists()
 
     # File upload via xberg
     file_src = ContextSource.objects.create(
@@ -183,10 +179,10 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     src.refresh_from_db()
     assert src.status == SourceStatus.READY
 
-    # Delete rebuilds topics so no stale topics remain
+    # Delete removes source and its chunks
     del_res = client.post(reverse("context_source_delete", args=[lib.pk, src.pk]))
     assert del_res.status_code == 302
-    assert not ContextTopic.objects.filter(library=lib).exists()
+    assert not ContextSource.objects.filter(pk=src.pk).exists()
 
     # Delete library removes library and redirects to index
     lib_del_res = client.post(reverse("context_library_delete", args=[lib.pk]))
@@ -232,12 +228,10 @@ def test_rake_keyphrases_and_small_chunks(ctx_env):
     assert count >= 2
     assert all(c.char_count <= 950 for c in src.chunks.all())
     assert all(c.heading == "Organic Reach" for c in src.chunks.all())
-    labels = list(lib.topics.values_list("label", flat=True))
-    assert any(" " in label for label in labels)
 
 
 @pytest.mark.django_db
-def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env, monkeypatch):
+def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env):
     lib = ContextLibrary.objects.create(
         organization=ctx_env["org"], name="Queue Lib", role=ContextRole.CONTENT
     )
@@ -263,87 +257,14 @@ def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env, monkeypatch):
         attempts=3,
     )
 
-    rebuilds = []
-    monkeypatch.setattr(
-        "apps.context_library.tasks.rebuild_library_topics",
-        lambda lib_obj: rebuilds.append(lib_obj.pk),
-    )
-
     # Atomic claim rejects already-PROCESSING and attempt-exhausted rows.
     assert ingest_source_task(str(already_running.pk)) == 0
     assert ingest_source_task(str(exhausted.pk)) == 0
 
-    # Reaper marks stale PROCESSING row FAILED, leaves recent row untouched (blocks rebuild).
+    # Reaper marks stale PROCESSING row FAILED, leaves recent row untouched.
     assert reap_stuck_sources(minutes=15) == 1
     already_running.refresh_from_db()
     recent.refresh_from_db()
     assert already_running.status == SourceStatus.FAILED
     assert already_running.error_message == "timed out"
     assert recent.status == SourceStatus.PROCESSING
-    assert rebuilds == []
-
-    # Once recent row is also stale and reaped, no pending/processing remains -> rebuild runs.
-    ContextSource.objects.filter(pk=recent.pk).update(
-        processing_started_at=timezone.now() - timedelta(minutes=20)
-    )
-    assert reap_stuck_sources(minutes=15) == 1
-    assert rebuilds == [lib.pk]
-
-
-@pytest.mark.django_db
-def test_bulk_ingest_defers_topic_rebuild_until_last_source(ctx_env, monkeypatch):
-    lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Bulk Lib", role=ContextRole.CONTENT
-    )
-    s1 = ContextSource.objects.create(library=lib, title="First", body="Carousel hook tips.")
-    s2 = ContextSource.objects.create(library=lib, title="Second", body="Retention loop tips.")
-
-    rebuilds = []
-    monkeypatch.setattr(
-        "apps.context_library.tasks.rebuild_library_topics",
-        lambda lib_obj: rebuilds.append(lib_obj.pk),
-    )
-
-    ingest_source_task(str(s1.pk))
-    assert rebuilds == []  # s2 is still PENDING
-
-    ingest_source_task(str(s2.pk))
-    assert rebuilds == [lib.pk]
-
-
-@pytest.mark.django_db(transaction=True)
-def test_concurrent_ingests_produce_single_rebuild(ctx_env, monkeypatch):
-    from django.db import connections
-
-    lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Concurrent Lib", role=ContextRole.CONTENT
-    )
-    s1 = ContextSource.objects.create(library=lib, title="One", body="Carousel hook tips.")
-    s2 = ContextSource.objects.create(library=lib, title="Two", body="Retention loop tips.")
-
-    barrier = threading.Barrier(2, timeout=5)
-    rebuilds = []
-    lock = threading.Lock()
-
-    def sync_ingest(src, **_kw):
-        barrier.wait()
-        return 1
-
-    def record_rebuild(lib_obj):
-        with lock:
-            rebuilds.append(lib_obj.pk)
-
-    monkeypatch.setattr("apps.context_library.tasks.ingest_source", sync_ingest)
-    monkeypatch.setattr("apps.context_library.tasks.rebuild_library_topics", record_rebuild)
-
-    def run(sid):
-        try:
-            return ingest_source_task(str(sid))
-        finally:
-            connections.close_all()
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(run, [s1.pk, s2.pk]))
-
-    assert results == [1, 1]
-    assert rebuilds == [lib.pk]
