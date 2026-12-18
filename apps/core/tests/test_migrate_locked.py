@@ -8,7 +8,9 @@ CMD = "apps.core.management.commands.migrate_locked"
 
 class MigrateLockedTests(SimpleTestCase):
     @mock.patch(f"{CMD}.call_command")
-    def test_runs_plain_migrate_off_postgres(self, migrate):
+    @mock.patch(f"{CMD}.connection")
+    def test_runs_plain_migrate_off_postgres(self, connection, migrate):
+        connection.vendor = "sqlite"
         call_command("migrate_locked")
         migrate.assert_called_once_with("migrate", interactive=False)
 

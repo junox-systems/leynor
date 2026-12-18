@@ -2,6 +2,8 @@
 
 from datetime import timedelta
 
+from django.db import connection
+from django.urls import reverse
 from django.utils import timezone
 import pytest
 
@@ -14,7 +16,9 @@ from apps.context_library.models import (
 )
 from apps.context_library.services import _expand_neighbors, retrieve, select_for_pack
 from apps.context_library.tasks import prune_retrieval_logs
-from apps.orgs.models import Organization
+from apps.orgs.models import Membership, Organization, Role
+from apps.orgs.rbac import assign_user
+from apps.users.models import User
 
 
 @pytest.mark.django_db
@@ -93,11 +97,12 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
             content=f"Stat {i}: saves increased {10 + i}%.", char_count=34, signal_score=1.2,
         )
 
-    # Bypass ParadeDB MATCH operator on SQLite test DB while keeping full retrieve() pipeline
-    monkeypatch.setattr(
-        "apps.context_library.services._paradedb_candidates",
-        lambda qs, terms, *, limit: list(qs.order_by("chunk_index")[:limit]),
-    )
+    # Use real ParadeDB BM25 on PostgreSQL; only stub on SQLite fallback
+    if connection.vendor != "postgresql":
+        monkeypatch.setattr(
+            "apps.context_library.services._paradedb_candidates",
+            lambda qs, terms, *, limit: list(qs.order_by("chunk_index")[:limit]),
+        )
 
     pack = retrieve(
         "hooks saves",
@@ -118,3 +123,55 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
     )
     assert prune_retrieval_logs(days=180) == 1
     assert RetrievalLog.objects.filter(pk=log.pk).exists()
+
+
+@pytest.mark.django_db
+def test_paradedb_heading_boost_stemmer_and_search_view(client):
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires ParadeDB PostgreSQL")
+
+    user = User.objects.create_user(username="iruser", email="ir@example.com", password="pw")
+    org = Organization.objects.create(name="ParadeDB Org")
+    role, _ = Role.objects.get_or_create(name="owner")
+    assign_user(Membership.objects.create(organization=org, user=user), role)
+
+    lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Retention Guide")
+
+    c_body = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="General Notes",
+        content="General notes mentioning distribution briefly.",
+        char_count=48,
+        signal_score=1.0,
+    )
+    c_heading = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=1,
+        heading="Carousel Retention Hooks",
+        content="Retaining readers on slide two requires an open loop.",
+        char_count=53,
+        signal_score=1.0,
+    )
+
+    pack = retrieve(
+        "carousel retention",
+        organization=org,
+        expand_neighbors=False,
+        caller="eval.paradedb",
+    )
+    assert pack.content
+    assert pack.content[0].pk == c_heading.pk
+    assert c_body.pk != pack.content[0].pk
+
+    client.force_login(user)
+    res = client.get(reverse("context_library"), {"q": "retention"})
+    assert res.status_code == 200
+    assert b"Retention Guide" in res.content
