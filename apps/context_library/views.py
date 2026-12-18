@@ -135,6 +135,19 @@ def library_detail(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
+def library_delete(request, pk):
+    library = _library(request, pk)
+    for src in library.sources.exclude(file=""):
+        if src.file:
+            src.file.delete(save=False)
+    name = library.name
+    library.delete()
+    messages.success(request, f"Deleted library '{name}'.")
+    return redirect("context_library")
+
+
+@login_required
+@require_http_methods(["POST"])
 def source_rename(request, pk, source_pk):
     library = _library(request, pk)
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)

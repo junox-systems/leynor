@@ -7,19 +7,24 @@
 <div class="space-y-8">
     <c-breadcrumb back="Context Library" back_url="{% url 'context_library' %}" current="{{ library.name }}" />
 
-    <header class="space-y-1">
-        <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-2xl font-semibold tracking-tight">{{ library.name }}</h2>
-            <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
-        </div>
-        {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
-        {% if topics %}
-            <div class="flex flex-wrap items-center gap-1.5 pt-2">
-                {% for topic in topics %}
-                    <c-badge variant="secondary">{{ topic.label }}</c-badge>
-                {% endfor %}
+    <header class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-2xl font-semibold tracking-tight">{{ library.name }}</h2>
+                <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
             </div>
-        {% endif %}
+            {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
+            {% if topics %}
+                <div class="flex flex-wrap items-center gap-1.5 pt-2">
+                    {% for topic in topics %}
+                        <c-badge variant="secondary">{{ topic.label }}</c-badge>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+        <c-form action="{% url 'context_library_delete' library.pk %}">
+            <c-btn type="submit" variant="outline" size="sm">Delete library</c-btn>
+        </c-form>
     </header>
 
     <c-card title="Add source" description="Paste markdown/notes or upload PDF, EPUB, DOCX, Markdown, or text (parsed &amp; chunked via xberg).">

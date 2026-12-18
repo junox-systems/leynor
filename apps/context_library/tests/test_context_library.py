@@ -172,6 +172,11 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     assert del_res.status_code == 302
     assert not ContextTopic.objects.filter(library=lib).exists()
 
+    # Delete library removes library and redirects to index
+    lib_del_res = client.post(reverse("context_library_delete", args=[lib.pk]))
+    assert lib_del_res.status_code == 302
+    assert not ContextLibrary.objects.filter(pk=lib.pk).exists()
+
     # Cross-org library returns 404
     other_lib = ContextLibrary.objects.create(
         organization=ctx_env["other_org"], name="Secret", role=ContextRole.CONTENT
