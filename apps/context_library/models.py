@@ -26,6 +26,7 @@ class PostgresParadeDBIndex(ParadeDBIndex):
 class ContextRole(models.TextChoices):
     SYNTHESIZER = "synthesizer", "Synthesizer (How)"
     CONTENT = "content", "Content (What)"
+    BOTH = "both", "Both (How & What)"
 
 
 class ContextLibraryQuerySet(models.QuerySet):
@@ -100,6 +101,7 @@ class ContextSource(BaseModel):
         max_length=20, choices=SourceStatus.choices, default=SourceStatus.PENDING
     )
     error_message = models.TextField(blank=True)
+    processing_started_at = models.DateTimeField(null=True, blank=True)
     last_indexed_at = models.DateTimeField(null=True, blank=True)
     chunk_count = models.PositiveIntegerField(default=0)
 

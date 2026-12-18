@@ -171,7 +171,7 @@ def rebuild_library_topics(library: ContextLibrary, *, max_topics: int = 8) -> N
         ChunkTopic.objects.bulk_create(links)
 
 
-def ingest_source(source: ContextSource) -> int:
+def ingest_source(source: ContextSource, *, rebuild_topics: bool = True) -> int:
     """Parse, chunk via xberg, store ContextChunks, and refresh library topics."""
     extracted = extract_with_xberg(source)
     lib = source.library
@@ -201,5 +201,6 @@ def ingest_source(source: ContextSource) -> int:
             update_fields.append("title")
         source.chunk_count = len(rows)
         source.save(update_fields=update_fields)
-        rebuild_library_topics(lib)
+        if rebuild_topics:
+            rebuild_library_topics(lib)
     return len(rows)

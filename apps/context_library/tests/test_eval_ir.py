@@ -8,13 +8,21 @@ from django.utils import timezone
 import pytest
 
 from apps.context_library.models import (
+    ChunkTopic,
     ContextChunk,
     ContextLibrary,
     ContextRole,
     ContextSource,
+    ContextTopic,
     RetrievalLog,
 )
-from apps.context_library.services import _expand_neighbors, retrieve, select_for_pack
+from apps.context_library.services import (
+    _expand_neighbors,
+    _rm3_expand_terms,
+    _topic_boost_ids,
+    retrieve,
+    select_for_pack,
+)
 from apps.context_library.tasks import prune_retrieval_logs
 from apps.orgs.models import Membership, Organization, Role
 from apps.orgs.rbac import assign_user
@@ -175,3 +183,204 @@ def test_paradedb_heading_boost_stemmer_and_search_view(client):
     res = client.get(reverse("context_library"), {"q": "retention"})
     assert res.status_code == 200
     assert b"Retention Guide" in res.content
+
+
+@pytest.mark.django_db
+def test_rm3_expansion_and_stem_topic_boost():
+    org = Organization.objects.create(name="RM3 Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Guide")
+    chunk = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="Hook Timing",
+        content="Opening loops boost carousel completion rates and carousel bookmark saves.",
+        char_count=65,
+        signal_score=1.2,
+    )
+    topic = ContextTopic.objects.create(
+        library=lib, label="retain", keywords=["retain", "loops"]
+    )
+    ChunkTopic.objects.create(chunk=chunk, topic=topic, score=1.5)
+
+    # Inflected query "retaining" matches topic keyword "retain" via 4-char stem prefix.
+    assert chunk.pk in _topic_boost_ids(org, ["retaining"])
+
+    chunk2 = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=1,
+        heading="Slide Pacing",
+        content="Strong carousel structure keeps readers swiping.",
+        char_count=48,
+        signal_score=1.1,
+    )
+
+    # RM3 extracts frequent non-query corpus terms across top hits.
+    extra = _rm3_expand_terms([chunk, chunk2], ["loops"])
+    assert "carousel" in extra
+
+
+@pytest.mark.django_db
+def test_ir_benchmark_mrr_and_recall():
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires ParadeDB PostgreSQL")
+
+    org = Organization.objects.create(name="Bench Org")
+    synth = ContextLibrary.objects.create(organization=org, name="Voice", role=ContextRole.SYNTHESIZER)
+    content = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    s_voice = ContextSource.objects.create(library=synth, title="Tone Manual")
+    s_prod = ContextSource.objects.create(library=content, title="Product Spec")
+    s_noise = ContextSource.objects.create(library=content, title="Misc Notes")
+
+    def add(lib, src, role, idx, heading, text):
+        return ContextChunk.objects.create(
+            organization=org,
+            library=lib,
+            source=src,
+            role=role,
+            chunk_index=idx,
+            heading=heading,
+            content=text,
+            char_count=len(text),
+            signal_score=1.2,
+        )
+
+    c_hook = add(
+        synth, s_voice, ContextRole.SYNTHESIZER, 0,
+        "Opening Hook Formula",
+        "Start slide one with a bold contrarian claim and an unresolved curiosity gap.",
+    )
+    c_cta = add(
+        synth, s_voice, ContextRole.SYNTHESIZER, 1,
+        "Closing CTA Rules",
+        "End every carousel with one saveable checklist and a single direct action.",
+    )
+    c_pricing = add(
+        content, s_prod, ContextRole.CONTENT, 0,
+        "Enterprise Pricing Tiers",
+        "Annual workspace plans include unlimited seats and dedicated S3 artifact buckets.",
+    )
+    c_latency = add(
+        content, s_prod, ContextRole.CONTENT, 1,
+        "ParadeDB Search Latency",
+        "Partitioned BM25 indexes keep p95 retrieval under 15ms per organization.",
+    )
+    add(content, s_noise, ContextRole.CONTENT, 0, "Team Lunch", "Friday pizza order at noon.")
+    add(content, s_noise, ContextRole.CONTENT, 1, "Office WiFi", "Guest network rotates monthly.")
+
+    cases = [
+        ("contrarian hook slide", "synthesizer", {c_hook.pk}),
+        ("saveable checklist cta", "synthesizer", {c_cta.pk}),
+        ("enterprise pricing seats", "content", {c_pricing.pk}),
+        ("paradedb bm25 latency", "content", {c_latency.pk}),
+    ]
+
+    rr_sum = 0.0
+    hits_found = 0
+    for query, role_attr, expected in cases:
+        pack = retrieve(query, organization=org, expand_neighbors=False, caller="eval.bench")
+        ranked = [c.pk for c in getattr(pack, role_attr)[:6]]
+        rank = next((i + 1 for i, pk in enumerate(ranked) if pk in expected), None)
+        if rank is not None:
+            rr_sum += 1.0 / rank
+            hits_found += 1
+
+    mrr = rr_sum / len(cases)
+    recall_at_6 = hits_found / len(cases)
+    assert mrr >= 0.75, f"MRR too low: {mrr}"
+    assert recall_at_6 >= 0.8, f"Recall@6 too low: {recall_at_6}"
+
+
+@pytest.mark.django_db
+def test_both_role_library_serves_synthesizer_and_content():
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires ParadeDB PostgreSQL")
+
+    org = Organization.objects.create(name="Both Org")
+    both_lib = ContextLibrary.objects.create(
+        organization=org, name="Playbook + Facts", role=ContextRole.BOTH
+    )
+    src = ContextSource.objects.create(library=both_lib, title="Mixed Guide")
+    c0 = ContextChunk.objects.create(
+        organization=org,
+        library=both_lib,
+        source=src,
+        role=ContextRole.BOTH,
+        chunk_index=0,
+        heading="Overview",
+        content="Carousel benchmarks show saves double when slide two teaches a framework.",
+        char_count=73,
+        signal_score=1.3,
+    )
+    c1 = ContextChunk.objects.create(
+        organization=org,
+        library=both_lib,
+        source=src,
+        role=ContextRole.BOTH,
+        chunk_index=1,
+        heading="Details",
+        content="Each framework slide uses short sentences and benchmarks.",
+        char_count=57,
+        signal_score=1.2,
+    )
+
+    pack = retrieve(
+        "benchmarks",
+        organization=org,
+        limit=2,
+        expand_neighbors=False,
+        caller="eval.both",
+    )
+    synth_ids = {c.pk for c in pack.synthesizer}
+    content_ids = {c.pk for c in pack.content}
+    assert len(synth_ids) == 1
+    assert len(content_ids) == 1
+    assert synth_ids | content_ids == {c0.pk, c1.pk}
+
+
+@pytest.mark.django_db
+def test_rm3_downweight_on_match_all_miss():
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires ParadeDB PostgreSQL")
+
+    org = Organization.objects.create(name="RM3 Weight Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Guide")
+    c_direct = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="Overview",
+        content="Carousel benchmarks show saves double on slide two.",
+        char_count=51,
+        signal_score=1.2,
+    )
+    ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=1,
+        heading="Notes",
+        content="Carousel formatting uses clean typography.",
+        char_count=42,
+        signal_score=1.2,
+    )
+
+    # "nonexistent" forces MatchAll -> 0 hits -> RM3 MatchAny with original term boosted 1.0 vs extra 0.4.
+    pack = retrieve(
+        "benchmarks nonexistent",
+        organization=org,
+        expand_neighbors=False,
+        caller="eval.rm3",
+    )
+    assert pack.content
+    assert pack.content[0].pk == c_direct.pk

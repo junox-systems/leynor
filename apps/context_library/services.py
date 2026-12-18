@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+import logging
 import re
 
 from django.db.models import Q
 from paradedb import Boost, MatchAll, MatchAny, ParadeDB, Phrase, Score
 
 from .models import ContextChunk, ContextRole, ContextTopic, RetrievalLog
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -68,7 +71,7 @@ def _scope_queryset(
 ):
     qs = ContextChunk.objects.filter(organization_id=organization.pk)
     if role:
-        qs = qs.filter(role=role)
+        qs = qs.filter(role__in=[role, ContextRole.BOTH])
     if brand is not None:
         qs = qs.filter(Q(brand_id=brand.pk) | Q(brand_id__isnull=True))
     else:
@@ -80,6 +83,21 @@ def _scope_queryset(
     if exclude_ids:
         qs = qs.exclude(pk__in=list(exclude_ids))
     return qs
+
+
+def _rm3_expand_terms(
+    hits: list[ContextChunk], base_terms: list[str], *, extra: int = 4
+) -> list[str]:
+    """Extract top BM25-weighted corpus terms from initial hits for zero-LLM RM3 PRF."""
+    base_set = set(base_terms)
+    weights: Counter[str] = Counter()
+    for chunk in hits[:5]:
+        bm25 = float(getattr(chunk, "bm25", 0.0) or 0.0)
+        weight = bm25 if bm25 > 0.0 else 1.0
+        for tok in _query_terms(f"{chunk.heading} {chunk.content}"):
+            if tok not in base_set and len(tok) >= 4:
+                weights[tok] += weight
+    return [term for term, _ in weights.most_common(extra)]
 
 
 def _paradedb_candidates(base_qs, terms: list[str], *, limit: int) -> list[ContextChunk]:
@@ -100,19 +118,58 @@ def _paradedb_candidates(base_qs, terms: list[str], *, limit: int) -> list[Conte
     )
     if hits:
         return hits
-    return list(
+
+    initial = list(
         base_qs.filter(Q(content=ParadeDB(MatchAny(joined))) | heading_boosted)
+        .annotate(bm25=Score())
+        .order_by("-bm25", "-signal_score")[: max(5, limit)]
+    )
+    if not initial:
+        return []
+    if float(getattr(initial[0], "bm25", 0.0) or 0.0) <= 0.1:
+        return initial[:limit]
+    extra_terms = _rm3_expand_terms(initial, terms)
+    if not extra_terms:
+        return initial[:limit]
+    return list(
+        base_qs.filter(
+            Q(content=ParadeDB(Boost(MatchAny(joined), 1.0)))
+            | Q(content=ParadeDB(Boost(MatchAny(" ".join(extra_terms)), 0.4)))
+            | heading_boosted
+        )
         .annotate(bm25=Score())
         .order_by("-bm25", "-signal_score")[:limit]
     )
 
 
-def _topic_boost_ids(organization, terms: list[str]) -> set:
+def _term_matches_keyword(term: str, keyword: str) -> bool:
+    if term == keyword:
+        return True
+    # 4-char prefix handles common English inflections (e.g. retain/retention/retaining).
+    return len(term) >= 4 and len(keyword) >= 4 and term[:4] == keyword[:4]
+
+
+def _topic_boost_ids(organization, terms: list[str], *, brand=None, campaign=None) -> set:
     if not terms:
         return set()
     topics = ContextTopic.objects.filter(library__organization=organization)
+    if brand is not None:
+        topics = topics.filter(Q(library__brand=brand) | Q(library__brand__isnull=True))
+    else:
+        topics = topics.filter(library__brand__isnull=True)
+    if campaign is not None:
+        topics = topics.filter(Q(library__campaign=campaign) | Q(library__campaign__isnull=True))
+    else:
+        topics = topics.filter(library__campaign__isnull=True)
+
     matched_topic_ids = [
-        t.pk for t in topics if any(term in (t.keywords or []) for term in terms)
+        t.pk
+        for t in topics.only("id", "keywords")
+        if any(
+            _term_matches_keyword(term, kw)
+            for kw in (t.keywords or [])
+            for term in terms
+        )
     ]
     if not matched_topic_ids:
         return set()
@@ -221,7 +278,7 @@ def retrieve(
     if organization is None:
         return ContextPack()
     terms = _query_terms(query)
-    boosted = _topic_boost_ids(organization, terms)
+    boosted = _topic_boost_ids(organization, terms, brand=brand, campaign=campaign)
     per_role_limit = max(1, limit // 2)
     per_role_chars = max(500, max_chars // 2)
 
@@ -232,17 +289,7 @@ def retrieve(
         role=ContextRole.SYNTHESIZER,
         exclude_ids=exclude_ids,
     )
-    content_qs = _scope_queryset(
-        organization,
-        brand=brand,
-        campaign=campaign,
-        role=ContextRole.CONTENT,
-        exclude_ids=exclude_ids,
-    )
-
     synth_hits = _paradedb_candidates(synth_qs, terms, limit=per_role_limit * 3)
-    content_hits = _paradedb_candidates(content_qs, terms, limit=per_role_limit * 3)
-
     synth_chosen, synth_chars = select_for_pack(
         synth_hits,
         max_per_source=max_per_source,
@@ -250,6 +297,20 @@ def retrieve(
         limit=per_role_limit,
         boosted_ids=boosted,
     )
+    if expand_neighbors:
+        synth_chosen, synth_chars = _expand_neighbors(
+            synth_chosen, max_chars=per_role_chars, used_chars=synth_chars
+        )
+
+    content_exclude = [*exclude_ids, *(c.pk for c in synth_chosen)]
+    content_qs = _scope_queryset(
+        organization,
+        brand=brand,
+        campaign=campaign,
+        role=ContextRole.CONTENT,
+        exclude_ids=content_exclude,
+    )
+    content_hits = _paradedb_candidates(content_qs, terms, limit=per_role_limit * 3)
     content_chosen, content_chars = select_for_pack(
         content_hits,
         max_per_source=max_per_source,
@@ -257,14 +318,13 @@ def retrieve(
         limit=per_role_limit,
         boosted_ids=boosted,
     )
-
     if expand_neighbors:
-        synth_chosen, synth_chars = _expand_neighbors(
-            synth_chosen, max_chars=per_role_chars, used_chars=synth_chars
-        )
         content_chosen, content_chars = _expand_neighbors(
             content_chosen, max_chars=per_role_chars, used_chars=content_chars
         )
+        synth_ids = {c.pk for c in synth_chosen}
+        content_chosen = [c for c in content_chosen if c.pk not in synth_ids]
+        content_chars = sum(c.char_count for c in content_chosen)
 
     total_chars = synth_chars + content_chars
     all_chosen = synth_chosen + content_chosen
@@ -280,7 +340,7 @@ def retrieve(
             total_chars=total_chars,
         )
     except Exception:
-        pass
+        logger.warning("Failed to record RetrievalLog", exc_info=True)
 
     return ContextPack(
         synthesizer=synth_chosen,

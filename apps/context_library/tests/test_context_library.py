@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.brands.models import Brand
 from apps.context_library.ingest import ingest_source
@@ -14,7 +17,7 @@ from apps.context_library.models import (
     SourceStatus,
 )
 from apps.context_library.services import ContextPack, select_for_pack
-from apps.context_library.tasks import ingest_source_task
+from apps.context_library.tasks import ingest_source_task, reap_stuck_sources
 from apps.orgs.models import Membership, Organization, Role
 from apps.orgs.rbac import assign_user
 from apps.users.models import User
@@ -191,7 +194,7 @@ def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
     )
     src = ContextSource.objects.create(library=lib, title="Bad File", body="hello")
 
-    def boom(_src):
+    def boom(_src, **_kw):
         raise RuntimeError("corrupt stream")
 
     monkeypatch.setattr("apps.context_library.tasks.ingest_source", boom)
@@ -218,3 +221,56 @@ def test_rake_keyphrases_and_small_chunks(ctx_env):
     assert all(c.heading == "Organic Reach" for c in src.chunks.all())
     labels = list(lib.topics.values_list("label", flat=True))
     assert any(" " in label for label in labels)
+
+
+@pytest.mark.django_db
+def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Queue Lib", role=ContextRole.CONTENT
+    )
+    already_running = ContextSource.objects.create(
+        library=lib,
+        title="Running",
+        body="Body",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now() - timedelta(minutes=20),
+    )
+    recent = ContextSource.objects.create(
+        library=lib,
+        title="Recent",
+        body="Body",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now() - timedelta(minutes=2),
+    )
+
+    # Atomic claim rejects already-PROCESSING row.
+    assert ingest_source_task(str(already_running.pk)) == 0
+
+    # Reaper marks stale PROCESSING row FAILED, leaves recent row untouched.
+    assert reap_stuck_sources(minutes=15) == 1
+    already_running.refresh_from_db()
+    recent.refresh_from_db()
+    assert already_running.status == SourceStatus.FAILED
+    assert already_running.error_message == "timed out"
+    assert recent.status == SourceStatus.PROCESSING
+
+
+@pytest.mark.django_db
+def test_bulk_ingest_defers_topic_rebuild_until_last_source(ctx_env, monkeypatch):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Bulk Lib", role=ContextRole.CONTENT
+    )
+    s1 = ContextSource.objects.create(library=lib, title="First", body="Carousel hook tips.")
+    s2 = ContextSource.objects.create(library=lib, title="Second", body="Retention loop tips.")
+
+    rebuilds = []
+    monkeypatch.setattr(
+        "apps.context_library.tasks.rebuild_library_topics",
+        lambda lib_obj: rebuilds.append(lib_obj.pk),
+    )
+
+    ingest_source_task(str(s1.pk))
+    assert rebuilds == []  # s2 is still PENDING
+
+    ingest_source_task(str(s2.pk))
+    assert rebuilds == [lib.pk]
