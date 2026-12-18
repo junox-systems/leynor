@@ -3,7 +3,6 @@
 from datetime import timedelta
 
 from django.db import connection
-from django.urls import reverse
 from django.utils import timezone
 import pytest
 
@@ -25,9 +24,7 @@ from apps.context_library.services import (
     select_for_pack,
 )
 from apps.context_library.tasks import prune_retrieval_logs
-from apps.orgs.models import Membership, Organization, Role
-from apps.orgs.rbac import assign_user
-from apps.users.models import User
+from apps.orgs.models import Organization
 
 
 @pytest.mark.django_db
@@ -135,14 +132,11 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_paradedb_heading_boost_stemmer_and_search_view(client):
+def test_paradedb_heading_boost_and_stemmer():
     if connection.vendor != "postgresql":
         pytest.skip("Requires ParadeDB PostgreSQL")
 
-    user = User.objects.create_user(username="iruser", email="ir@example.com", password="pw")
     org = Organization.objects.create(name="ParadeDB Org")
-    role, _ = Role.objects.get_or_create(name="owner")
-    assign_user(Membership.objects.create(organization=org, user=user), role)
 
     lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
     src = ContextSource.objects.create(library=lib, title="Retention Guide")
@@ -179,11 +173,6 @@ def test_paradedb_heading_boost_stemmer_and_search_view(client):
     assert pack.content
     assert pack.content[0].pk == c_heading.pk
     assert c_body.pk != pack.content[0].pk
-
-    client.force_login(user)
-    res = client.get(reverse("context_library"), {"q": "retention"})
-    assert res.status_code == 200
-    assert b"Retention Guide" in res.content
 
 
 @pytest.mark.django_db

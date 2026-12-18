@@ -4,20 +4,18 @@ from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import connection
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 from django_q.tasks import async_task
-from paradedb import Boost, MatchAny, ParadeDB, Score, Snippet
 
 from apps.orgs.rbac import current_session
 
 from .forms import ContextLibraryForm
 from .ingest import rebuild_library_topics
-from .models import ContextChunk, ContextLibrary, ContextRole, ContextSource, SourceStatus
+from .models import ContextLibrary, ContextRole, ContextSource, SourceStatus
 
 MAX_UPLOAD_FILES = 10
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -49,7 +47,6 @@ def library_index(request):
         )
 
     role = request.GET.get("role", "").strip()
-    q = request.GET.get("q", "").strip()
     libraries = (
         ContextLibrary.objects.for_org(org)
         .select_related("brand", "campaign")
@@ -61,21 +58,6 @@ def library_index(request):
     if role in ContextRole.values:
         libraries = libraries.filter(role=role)
 
-    search_hits = []
-    if q and connection.vendor == "postgresql":
-        qs = ContextChunk.objects.filter(organization_id=org.pk)
-        if role in ContextRole.values:
-            qs = qs.filter(role=role)
-        search_hits = list(
-            qs.filter(
-                Q(content=ParadeDB(MatchAny(q)))
-                | Q(heading=ParadeDB(Boost(MatchAny(q), 2.0)))
-            )
-            .annotate(score=Score(), snippet=Snippet("content"))
-            .select_related("library", "source")
-            .order_by("-score")[:15]
-        )
-
     return render(
         request,
         "context_library/index.html",
@@ -83,8 +65,6 @@ def library_index(request):
             "libraries": libraries,
             "roles": ContextRole.choices,
             "active_role": role,
-            "query": q,
-            "search_hits": search_hits,
         },
     )
 
