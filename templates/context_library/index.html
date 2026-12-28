@@ -12,7 +12,9 @@
                 <strong>Synthesizer (How)</strong> guides voice &amp; strategy; <strong>Content (What)</strong> supplies facts &amp; source material.
             </p>
         </div>
-        <c-btn href="{% url 'context_library_new' %}">New library</c-btn>
+        {% if can_manage %}
+            <c-btn href="{% url 'context_library_new' %}">New library</c-btn>
+        {% endif %}
     </header>
 
     <section class="space-y-3" aria-labelledby="libs-title">

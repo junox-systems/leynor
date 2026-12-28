@@ -15,7 +15,9 @@
             </div>
             {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
         </div>
-        <c-btn href="{% url 'context_library_add_sources' library.pk %}">Add sources</c-btn>
+        {% if can_manage %}
+            <c-btn href="{% url 'context_library_add_sources' library.pk %}">Add sources</c-btn>
+        {% endif %}
     </header>
 
     <section class="space-y-3" aria-labelledby="sources-title">
@@ -34,16 +36,18 @@
                                 </c-badge>
                                 <span class="text-muted-foreground text-xs">· {{ src.chunk_count }} chunks</span>
                             </div>
-                            <div class="flex items-center gap-2">
-                                {% if src.status == 'failed' or src.status == 'ready' %}
-                                    <c-form action="{% url 'context_source_retry' library.pk src.pk %}">
-                                        <c-btn type="submit" variant="ghost" size="sm">Re-index</c-btn>
+                            {% if can_manage %}
+                                <div class="flex items-center gap-2">
+                                    {% if src.status == 'failed' or src.status == 'ready' %}
+                                        <c-form action="{% url 'context_source_retry' library.pk src.pk %}">
+                                            <c-btn type="submit" variant="ghost" size="sm">Re-index</c-btn>
+                                        </c-form>
+                                    {% endif %}
+                                    <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
+                                        <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
                                     </c-form>
-                                {% endif %}
-                                <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
-                                    <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
-                                </c-form>
-                            </div>
+                                </div>
+                            {% endif %}
                         </div>
                         {% if src.status == 'failed' and src.error_message %}
                             <p class="text-destructive text-xs">{{ src.error_message }}</p>
@@ -56,14 +60,16 @@
         {% endif %}
     </section>
 
-    <section class="border-destructive/30 flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4" aria-labelledby="danger-title">
-        <div>
-            <h3 id="danger-title" class="text-destructive text-sm font-semibold">Danger zone</h3>
-            <p class="text-muted-foreground text-xs">Permanently delete this library, all sources, and all indexed chunks.</p>
-        </div>
-        <c-form action="{% url 'context_library_delete' library.pk %}">
-            <c-btn type="submit" variant="destructive" size="sm">Delete library</c-btn>
-        </c-form>
-    </section>
+    {% if can_delete %}
+        <section class="border-destructive/30 flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4" aria-labelledby="danger-title">
+            <div>
+                <h3 id="danger-title" class="text-destructive text-sm font-semibold">Danger zone</h3>
+                <p class="text-muted-foreground text-xs">Permanently delete this library, all sources, and all indexed chunks.</p>
+            </div>
+            <c-form action="{% url 'context_library_delete' library.pk %}">
+                <c-btn type="submit" variant="destructive" size="sm">Delete library</c-btn>
+            </c-form>
+        </section>
+    {% endif %}
 </div>
 {% endblock %}

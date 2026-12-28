@@ -4,6 +4,7 @@ from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -11,7 +12,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 from django_q.tasks import async_task
 
-from apps.orgs.rbac import current_session
+from apps.orgs import rbac
 
 from .forms import ContextLibraryForm
 from .models import ContextLibrary, ContextRole, ContextSource, SourceStatus
@@ -22,18 +23,25 @@ ALLOWED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".epub", ".docx", ".md", ".markdo
 
 
 def _organization(request):
-    session = current_session(request)
+    session = rbac.current_session(request)
     return session.organization if session else None
 
 
-def _library(request, pk):
+def _require_perm(request, perm, org):
+    if not rbac.check_access(request, perm, org):
+        raise PermissionDenied
+
+
+def _library(request, pk, *, perm="orgs.view_organization"):
     org = _organization(request)
     if org is None:
         raise Http404("No organization.")
-    return get_object_or_404(
+    library = get_object_or_404(
         ContextLibrary.objects.for_org(org).select_related("brand", "campaign"),
         pk=pk,
     )
+    _require_perm(request, perm, library.organization)
+    return library
 
 
 @login_required
@@ -43,8 +51,9 @@ def library_index(request):
         return render(
             request,
             "context_library/index.html",
-            {"libraries": ContextLibrary.objects.none()},
+            {"libraries": ContextLibrary.objects.none(), "can_manage": False},
         )
+    _require_perm(request, "orgs.view_organization", org)
 
     role = request.GET.get("role", "").strip()
     libraries = (
@@ -65,6 +74,7 @@ def library_index(request):
             "libraries": libraries,
             "roles": ContextRole.choices,
             "active_role": role,
+            "can_manage": rbac.check_access(request, "orgs.change_organization", org),
         },
     )
 
@@ -76,6 +86,7 @@ def library_new(request):
     if org is None:
         messages.info(request, "Create an organization first.")
         return redirect("orgs")
+    _require_perm(request, "orgs.change_organization", org)
     form = ContextLibraryForm(request.POST or None, organization=org)
     if request.method == "POST" and form.is_valid():
         lib = form.save()
@@ -87,19 +98,22 @@ def library_new(request):
 @login_required
 def library_detail(request, pk):
     library = _library(request, pk)
+    org = library.organization
     return render(
         request,
         "context_library/detail.html",
         {
             "library": library,
             "sources": library.sources.all(),
+            "can_manage": rbac.check_access(request, "orgs.change_organization", org),
+            "can_delete": rbac.check_access(request, "orgs.delete_organization", org),
         },
     )
 
 
 @login_required
 def library_add_sources(request, pk):
-    library = _library(request, pk)
+    library = _library(request, pk, perm="orgs.change_organization")
     upload_config = {
         "libraryUrl": reverse("context_library_detail", args=[library.pk]),
         "uploadUrl": reverse("context_source_upload", args=[library.pk]),
@@ -116,7 +130,15 @@ def library_add_sources(request, pk):
 @login_required
 @require_POST
 def source_upload(request, pk):
-    library = _library(request, pk)
+    org = _organization(request)
+    if org is None:
+        raise Http404("No organization.")
+    library = get_object_or_404(
+        ContextLibrary.objects.for_org(org).select_related("brand", "campaign"),
+        pk=pk,
+    )
+    if not rbac.check_access(request, "orgs.change_organization", library.organization):
+        return JsonResponse({"error": "Permission denied."}, status=403)
     uploaded = request.FILES.get("file")
     if uploaded is None:
         return JsonResponse({"error": "No file provided."}, status=400)
@@ -160,7 +182,7 @@ def source_detail(request, pk, source_pk):
 @login_required
 @require_http_methods(["POST"])
 def library_delete(request, pk):
-    library = _library(request, pk)
+    library = _library(request, pk, perm="orgs.delete_organization")
     for src in library.sources.exclude(file=""):
         if src.file:
             src.file.delete(save=False)
@@ -173,7 +195,7 @@ def library_delete(request, pk):
 @login_required
 @require_http_methods(["POST"])
 def source_rename(request, pk, source_pk):
-    library = _library(request, pk)
+    library = _library(request, pk, perm="orgs.change_organization")
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
     title = request.POST.get("title", "").strip()[:160]
     if title:
@@ -186,7 +208,7 @@ def source_rename(request, pk, source_pk):
 @login_required
 @require_http_methods(["POST"])
 def source_retry(request, pk, source_pk):
-    library = _library(request, pk)
+    library = _library(request, pk, perm="orgs.change_organization")
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
     if source.status == SourceStatus.PROCESSING:
         messages.info(request, f"'{source.title}' is already processing.")
@@ -212,7 +234,7 @@ def source_retry(request, pk, source_pk):
 @login_required
 @require_http_methods(["POST"])
 def source_delete(request, pk, source_pk):
-    library = _library(request, pk)
+    library = _library(request, pk, perm="orgs.change_organization")
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
     if source.file:
         source.file.delete(save=False)

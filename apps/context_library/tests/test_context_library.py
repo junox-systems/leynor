@@ -334,3 +334,56 @@ def test_source_upload_validates_extension_and_empty_file(client, ctx_env):
     assert empty.status_code == 400
     assert "empty" in empty.json()["error"].lower()
     assert lib.sources.count() == 0
+
+
+@pytest.mark.django_db
+def test_context_library_rbac_member_and_admin_denied_mutations(client, ctx_env):
+    member = User.objects.create_user(
+        username="kbmember", email="member@example.com", password="pw"
+    )
+    admin = User.objects.create_user(
+        username="kbadmin", email="admin@example.com", password="pw"
+    )
+    member_role = Role.objects.get(name="member")
+    admin_role = Role.objects.get(name="admin")
+    assign_user(Membership.objects.create(organization=ctx_env["org"], user=member), member_role)
+    assign_user(Membership.objects.create(organization=ctx_env["org"], user=admin), admin_role)
+
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Protected Lib", role=ContextRole.CONTENT
+    )
+    src = ContextSource.objects.create(
+        library=lib, title="Doc", body="Read only.", status=SourceStatus.READY
+    )
+
+    client.force_login(member)
+    # Read views allowed for member; mutation controls hidden.
+    index_res = client.get(reverse("context_library"))
+    assert index_res.status_code == 200
+    assert b"New library" not in index_res.content
+    detail_res = client.get(reverse("context_library_detail", args=[lib.pk]))
+    assert detail_res.status_code == 200
+    assert b"Add sources" not in detail_res.content
+    assert b"Delete library" not in detail_res.content
+    assert client.get(reverse("context_source_detail", args=[lib.pk, src.pk])).status_code == 200
+
+    # All mutations denied with 403 for member.
+    assert client.get(reverse("context_library_new")).status_code == 403
+    assert client.post(reverse("context_library_new"), {"name": "X", "role": "content"}).status_code == 403
+    assert client.get(reverse("context_library_add_sources", args=[lib.pk])).status_code == 403
+    upload_res = client.post(
+        reverse("context_source_upload", args=[lib.pk]),
+        {"file": SimpleUploadedFile("note.txt", b"hello world")},
+    )
+    assert upload_res.status_code == 403
+    assert upload_res.json()["error"] == "Permission denied."
+    assert client.post(reverse("context_source_retry", args=[lib.pk, src.pk])).status_code == 403
+    assert client.post(reverse("context_source_delete", args=[lib.pk, src.pk])).status_code == 403
+    assert client.post(reverse("context_library_delete", args=[lib.pk])).status_code == 403
+    assert ContextLibrary.objects.filter(pk=lib.pk).exists()
+    assert ContextSource.objects.filter(pk=src.pk).exists()
+
+    # Admin without delete_organization / change_organization also denied 403 on delete.
+    client.force_login(admin)
+    assert client.post(reverse("context_library_delete", args=[lib.pk])).status_code == 403
+    assert ContextLibrary.objects.filter(pk=lib.pk).exists()
