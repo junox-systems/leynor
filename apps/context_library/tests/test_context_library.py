@@ -268,3 +268,69 @@ def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env):
     assert already_running.status == SourceStatus.FAILED
     assert already_running.error_message == "timed out"
     assert recent.status == SourceStatus.PROCESSING
+
+
+@pytest.mark.django_db
+def test_source_retry_resets_attempts_and_skips_processing(client, ctx_env, monkeypatch):
+    client.force_login(ctx_env["user"])
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Retry Lib", role=ContextRole.CONTENT
+    )
+    exhausted = ContextSource.objects.create(
+        library=lib,
+        title="Exhausted",
+        body="# Heading\n\nValid retryable content.",
+        status=SourceStatus.FAILED,
+        error_message="boom",
+        attempts=3,
+        processing_started_at=timezone.now(),
+    )
+    res = client.post(reverse("context_source_retry", args=[lib.pk, exhausted.pk]))
+    assert res.status_code == 302
+    exhausted.refresh_from_db()
+    assert exhausted.status == SourceStatus.READY
+    assert exhausted.error_message == ""
+    assert exhausted.attempts == 1
+    assert exhausted.chunk_count >= 1
+
+    queued = []
+    monkeypatch.setattr(
+        "apps.context_library.views.async_task",
+        lambda *args, **kwargs: queued.append(args),
+    )
+    running = ContextSource.objects.create(
+        library=lib,
+        title="Busy",
+        body="Wait.",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now(),
+    )
+    res_busy = client.post(reverse("context_source_retry", args=[lib.pk, running.pk]))
+    assert res_busy.status_code == 302
+    assert queued == []
+    running.refresh_from_db()
+    assert running.status == SourceStatus.PROCESSING
+
+
+@pytest.mark.django_db
+def test_source_upload_validates_extension_and_empty_file(client, ctx_env):
+    client.force_login(ctx_env["user"])
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Upload Lib", role=ContextRole.CONTENT
+    )
+    upload_url = reverse("context_source_upload", args=[lib.pk])
+
+    bad_ext = client.post(
+        upload_url,
+        {"file": SimpleUploadedFile("payload.exe", b"MZ\x90\x00")},
+    )
+    assert bad_ext.status_code == 400
+    assert "Unsupported file type" in bad_ext.json()["error"]
+
+    empty = client.post(
+        upload_url,
+        {"file": SimpleUploadedFile("empty.md", b"")},
+    )
+    assert empty.status_code == 400
+    assert "empty" in empty.json()["error"].lower()
+    assert lib.sources.count() == 0

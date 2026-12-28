@@ -18,6 +18,7 @@ from .models import ContextLibrary, ContextRole, ContextSource, SourceStatus
 
 MAX_UPLOAD_FILES = 10
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".epub", ".docx", ".md", ".markdown", ".txt"})
 
 
 def _organization(request):
@@ -119,8 +120,16 @@ def source_upload(request, pk):
     uploaded = request.FILES.get("file")
     if uploaded is None:
         return JsonResponse({"error": "No file provided."}, status=400)
+    if uploaded.size == 0:
+        return JsonResponse({"error": "File is empty."}, status=400)
     if uploaded.size > MAX_UPLOAD_BYTES:
         return JsonResponse({"error": "File exceeds 100 MB limit."}, status=400)
+    if Path(uploaded.name).suffix.lower() not in ALLOWED_UPLOAD_EXTENSIONS:
+        allowed = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
+        return JsonResponse(
+            {"error": f"Unsupported file type. Allowed: {allowed}."},
+            status=400,
+        )
 
     stem = Path(uploaded.name).stem.replace("-", " ").replace("_", " ").strip()
     title = stem[:160] or "Untitled source"
@@ -179,9 +188,22 @@ def source_rename(request, pk, source_pk):
 def source_retry(request, pk, source_pk):
     library = _library(request, pk)
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
+    if source.status == SourceStatus.PROCESSING:
+        messages.info(request, f"'{source.title}' is already processing.")
+        return redirect("context_library_detail", pk=library.pk)
     source.status = SourceStatus.PENDING
     source.error_message = ""
-    source.save(update_fields=["status", "error_message", "updated_at"])
+    source.attempts = 0
+    source.processing_started_at = None
+    source.save(
+        update_fields=[
+            "status",
+            "error_message",
+            "attempts",
+            "processing_started_at",
+            "updated_at",
+        ]
+    )
     async_task("apps.context_library.tasks.ingest_source_task", str(source.pk))
     messages.info(request, f"Re-queued '{source.title}' for ingestion.")
     return redirect("context_library_detail", pk=library.pk)
