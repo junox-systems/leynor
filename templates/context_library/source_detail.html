@@ -21,7 +21,7 @@
         </div>
         {% if can_manage %}
             <div class="flex items-center gap-2">
-                {% if source.status == 'failed' or source.status == 'ready' %}
+                {% if source.status != 'processing' %}
                     <c-form action="{% url 'context_source_retry' library.pk source.pk %}">
                         <c-btn type="submit" variant="outline" size="sm">Re-index</c-btn>
                     </c-form>

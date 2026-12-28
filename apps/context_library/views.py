@@ -30,14 +30,14 @@ MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 MAX_ZIP_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
 MAX_ZIP_ENTRIES = 10_000
 ALLOWED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".epub", ".docx", ".md", ".markdown", ".txt"})
-_MAGIKA_ALLOWED_LABELS = {
+_MAGIKA_BINARY_LABELS = {
     ".pdf": frozenset({"pdf"}),
     ".docx": frozenset({"docx", "zip"}),
     ".epub": frozenset({"epub", "zip"}),
-    ".md": frozenset({"markdown", "txt"}),
-    ".markdown": frozenset({"markdown", "txt"}),
-    ".txt": frozenset({"txt", "markdown"}),
 }
+_MAGIKA_TEXT_DENY_LABELS = frozenset(
+    {"html", "svg", "xml", "xhtml", "javascript", "typescript", "php", "asp", "jsp"}
+)
 
 
 @lru_cache(maxsize=1)
@@ -84,9 +84,13 @@ def _validate_uploaded_file(uploaded, ext: str) -> str | None:
         stream = getattr(uploaded, "file", uploaded)
         stream.seek(0)
         result = _magika().identify_stream(stream)
-        if not result.ok or result.output.label not in _MAGIKA_ALLOWED_LABELS[ext]:
-            detected = result.output.label if result.ok else "unknown"
-            return f"File content ({detected}) does not match {ext} extension."
+        if not result.ok:
+            return f"File content (unknown) does not match {ext} extension."
+        if ext in _MAGIKA_BINARY_LABELS:
+            if result.output.label not in _MAGIKA_BINARY_LABELS[ext]:
+                return f"File content ({result.output.label}) does not match {ext} extension."
+        elif not result.output.is_text or result.output.label in _MAGIKA_TEXT_DENY_LABELS:
+            return f"File content ({result.output.label}) does not match {ext} extension."
     finally:
         uploaded.seek(0)
     return None

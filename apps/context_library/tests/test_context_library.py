@@ -442,6 +442,15 @@ def test_source_upload_magic_bytes_and_safe_path(client, ctx_env, monkeypatch):
     assert html_as_md.status_code == 400
     assert "does not match .md" in html_as_md.json()["error"]
 
+    code_md = client.post(
+        upload_url,
+        {"file": SimpleUploadedFile("snippets.md", b"# Code Notes\n\n```python\nimport json\nprint(json.dumps({'ok': True}))\n```\n")},
+    )
+    assert code_md.status_code == 201
+    code_src = ContextSource.objects.get(pk=code_md.json()["id"])
+    if code_src.file:
+        code_src.file.delete(save=False)
+
     ok = client.post(
         upload_url,
         {"file": SimpleUploadedFile("valid-note.md", b"# Hello\n\nClean UTF-8 body.")},

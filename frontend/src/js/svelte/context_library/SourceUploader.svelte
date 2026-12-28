@@ -25,7 +25,12 @@
     items.length > 0 && items.every((item) => item.status === "queued")
   );
   const busy = $derived(
-    items.some((item) => item.status === "waiting" || item.status === "uploading")
+    items.some(
+      (item) =>
+        item.status === "waiting" ||
+        item.status === "uploading" ||
+        item.status === "retrying"
+    )
   );
 
   function formatBytes(bytes) {
@@ -132,9 +137,12 @@
       const current = items.find((item) => item.id === id);
       if (current && current.attempts <= MAX_NET_RETRIES) {
         const delayMs = 1000 * current.attempts;
-        updateItem(id, { status: "waiting", error: "Connection dropped, retrying..." });
+        updateItem(id, { status: "retrying", error: "Connection dropped, retrying..." });
         finish();
-        setTimeout(() => pumpQueue(), delayMs);
+        setTimeout(() => {
+          updateItem(id, { status: "waiting" });
+          pumpQueue();
+        }, delayMs);
         return;
       }
       updateItem(id, {
@@ -241,6 +249,8 @@
                 <span class="badge" data-variant="secondary">Queued</span>
               {:else if item.status === "uploading"}
                 <span class="badge" data-variant="outline">{item.progress}%</span>
+              {:else if item.status === "retrying"}
+                <span class="badge" data-variant="outline">Retrying…</span>
               {:else if item.status === "waiting"}
                 <span class="badge" data-variant="outline">Waiting</span>
                 <button
