@@ -178,7 +178,14 @@ def source_detail(request, pk, source_pk):
     return render(
         request,
         "context_library/source_detail.html",
-        {"library": library, "source": source},
+        {
+            "library": library,
+            "source": source,
+            "chunks": source.chunks.all(),
+            "can_manage": rbac.check_access(
+                request, "orgs.change_organization", library.organization
+            ),
+        },
     )
 
 
@@ -193,19 +200,6 @@ def library_delete(request, pk):
     library.delete()
     messages.success(request, f"Deleted library '{name}'.")
     return redirect("context_library")
-
-
-@login_required
-@require_http_methods(["POST"])
-def source_rename(request, pk, source_pk):
-    library = _library(request, pk, perm="orgs.change_organization")
-    source = get_object_or_404(ContextSource, pk=source_pk, library=library)
-    title = request.POST.get("title", "").strip()[:160]
-    if title:
-        source.title = title
-        source.save(update_fields=["title", "updated_at"])
-        messages.success(request, f"Renamed source to '{source.title}'.")
-    return redirect("context_library_detail", pk=library.pk)
 
 
 @login_required

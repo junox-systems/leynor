@@ -164,17 +164,12 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     assert lib.sources.count() == 1
     src = lib.sources.first()
     assert src.title == "No Bullshit Strategy"
-    assert client.get(reverse("context_source_detail", args=[lib.pk, src.pk])).status_code == 200
-
-    rename_res = client.post(
-        reverse("context_source_rename", args=[lib.pk, src.pk]),
-        {"title": "Positioning Playbook"},
-    )
-    assert rename_res.status_code == 302
-    src.refresh_from_db()
-    assert src.title == "Positioning Playbook"
     assert src.status == SourceStatus.READY
     assert src.last_indexed_at is not None
+    detail_res = client.get(reverse("context_source_detail", args=[lib.pk, src.pk]))
+    assert detail_res.status_code == 200
+    assert b"Differentiation" in detail_res.content
+    assert b"Be different from category defaults" in detail_res.content
 
     # Re-index / retry transitions cleanly
     retry_res = client.post(reverse("context_source_retry", args=[lib.pk, src.pk]))
@@ -368,7 +363,10 @@ def test_context_library_rbac_member_and_admin_denied_mutations(client, ctx_env)
     assert detail_res.status_code == 200
     assert b"Add sources" not in detail_res.content
     assert b"Delete library" not in detail_res.content
-    assert client.get(reverse("context_source_detail", args=[lib.pk, src.pk])).status_code == 200
+    src_res = client.get(reverse("context_source_detail", args=[lib.pk, src.pk]))
+    assert src_res.status_code == 200
+    assert b"Re-index" not in src_res.content
+    assert b"Remove" not in src_res.content
 
     # All mutations denied with 403 for member.
     assert client.get(reverse("context_library_new")).status_code == 403
