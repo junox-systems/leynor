@@ -7,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.http import Http404, JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
@@ -117,6 +118,8 @@ def library_add_sources(request, pk):
     upload_config = {
         "libraryUrl": reverse("context_library_detail", args=[library.pk]),
         "uploadUrl": reverse("context_source_upload", args=[library.pk]),
+        "csrfToken": get_token(request),
+        "accept": ",".join(sorted(ALLOWED_UPLOAD_EXTENSIONS)),
         "maxFiles": MAX_UPLOAD_FILES,
         "maxBytes": MAX_UPLOAD_BYTES,
     }

@@ -2,7 +2,14 @@
   import { untrack } from "svelte";
 
   let props = $props();
-  const { libraryUrl, uploadUrl, maxFiles = 10, maxBytes = 104857600 } = untrack(() => props);
+  const {
+    libraryUrl,
+    uploadUrl,
+    csrfToken = "",
+    accept = "",
+    maxFiles = 10,
+    maxBytes = 104857600,
+  } = untrack(() => props);
 
   const CONCURRENCY = 2;
   const MAX_NET_RETRIES = 2;
@@ -19,11 +26,6 @@
   const busy = $derived(
     items.some((item) => item.status === "waiting" || item.status === "uploading")
   );
-
-  function csrfToken() {
-    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : "";
-  }
 
   function formatBytes(bytes) {
     if (bytes < 1024) return `${bytes} B`;
@@ -92,7 +94,7 @@
     const xhr = new XMLHttpRequest();
     xhr.open("POST", uploadUrl);
     xhr.withCredentials = true;
-    xhr.setRequestHeader("X-CSRFToken", csrfToken());
+    xhr.setRequestHeader("X-CSRFToken", csrfToken);
 
     xhr.upload.onprogress = (event) => {
       if (!event.lengthComputable) return;
@@ -188,6 +190,7 @@
       bind:this={fileInput}
       type="file"
       multiple
+      {accept}
       class="sr-only"
       aria-label="Choose source files"
       onchange={(e) => {

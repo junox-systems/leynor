@@ -143,6 +143,9 @@ def test_context_library_views_and_tenancy(client, ctx_env):
     add_res = client.get(add_url)
     assert add_res.status_code == 200
     assert b"context_library/SourceUploader" in add_res.content
+    assert b'"csrfToken"' in add_res.content
+    assert b'"accept"' in add_res.content
+    assert b".pdf" in add_res.content
 
     upload_url = reverse("context_source_upload", args=[lib.pk])
     assert client.post(upload_url).status_code == 400
