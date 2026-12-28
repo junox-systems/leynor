@@ -15,7 +15,8 @@
   const MAX_NET_RETRIES = 2;
 
   let items = $state([]);
-  let dragging = $state(false);
+  let dragDepth = $state(0);
+  const dragging = $derived(dragDepth > 0);
   let bannerError = $state("");
   let activeCount = $state(0);
   let fileInput;
@@ -153,9 +154,14 @@
     pumpQueue();
   }
 
+  function removeItem(id) {
+    items = items.filter((item) => item.id !== id);
+    bannerError = "";
+  }
+
   function onDrop(event) {
     event.preventDefault();
-    dragging = false;
+    dragDepth = 0;
     addFiles(event.dataTransfer?.files);
   }
 </script>
@@ -179,11 +185,16 @@
       : 'border-border'}"
     role="region"
     aria-label="File upload dropzone"
+    ondragenter={(e) => {
+      e.preventDefault();
+      dragDepth += 1;
+    }}
     ondragover={(e) => {
       e.preventDefault();
-      dragging = true;
     }}
-    ondragleave={() => (dragging = false)}
+    ondragleave={() => {
+      dragDepth = Math.max(0, dragDepth - 1);
+    }}
     ondrop={onDrop}
   >
     <input
@@ -232,6 +243,15 @@
                 <span class="badge" data-variant="outline">{item.progress}%</span>
               {:else if item.status === "waiting"}
                 <span class="badge" data-variant="outline">Waiting</span>
+                <button
+                  type="button"
+                  class="btn"
+                  data-variant="ghost"
+                  data-size="sm"
+                  onclick={() => removeItem(item.id)}
+                >
+                  Dismiss
+                </button>
               {:else}
                 <span class="badge" data-variant="destructive">Failed</span>
                 {#if item.size <= maxBytes}
@@ -245,6 +265,15 @@
                     Retry
                   </button>
                 {/if}
+                <button
+                  type="button"
+                  class="btn"
+                  data-variant="ghost"
+                  data-size="sm"
+                  onclick={() => removeItem(item.id)}
+                >
+                  Dismiss
+                </button>
               {/if}
             </div>
           </div>

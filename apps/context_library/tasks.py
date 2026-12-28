@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.db import OperationalError
 from django.db.models import F
 from django.utils import timezone
-
-from apps.core.tasks import retry
 
 from .ingest import ingest_source
 from .models import ContextSource, RetrievalLog, SourceStatus
@@ -16,7 +13,6 @@ from .models import ContextSource, RetrievalLog, SourceStatus
 MAX_INGEST_ATTEMPTS = 3
 
 
-@retry(OperationalError, TimeoutError, retries=3)
 def ingest_source_task(source_id: str) -> int:
     """Atomically claim ContextSource and run ingestion (pending|failed -> processing -> ready|failed)."""
     now = timezone.now()
@@ -41,20 +37,33 @@ def ingest_source_task(source_id: str) -> int:
     try:
         count = ingest_source(source)
     except Exception as exc:
-        source.status = SourceStatus.FAILED
-        source.error_message = str(exc)[:500]
-        source.save(update_fields=["status", "error_message", "updated_at"])
+        ContextSource.objects.filter(
+            pk=source_id,
+            status=SourceStatus.PROCESSING,
+            processing_started_at=now,
+        ).update(
+            status=SourceStatus.FAILED,
+            error_message=str(exc)[:500],
+            updated_at=timezone.now(),
+        )
         return 0
 
-    source.status = SourceStatus.READY
-    source.error_message = ""
-    source.last_indexed_at = timezone.now()
-    source.save(update_fields=["status", "error_message", "last_indexed_at", "updated_at"])
+    done_at = timezone.now()
+    ContextSource.objects.filter(
+        pk=source_id,
+        status=SourceStatus.PROCESSING,
+        processing_started_at=now,
+    ).update(
+        status=SourceStatus.READY,
+        error_message="",
+        last_indexed_at=done_at,
+        updated_at=done_at,
+    )
     return count
 
 
-def reap_stuck_sources(minutes: int = 15) -> int:
-    """Mark PROCESSING sources older than `minutes` as FAILED."""
+def reap_stuck_sources(minutes: int = 35) -> int:
+    """Mark PROCESSING sources older than `minutes` (> Q_CLUSTER_TIMEOUT) as FAILED."""
     now = timezone.now()
     cutoff = now - timedelta(minutes=minutes)
     return ContextSource.objects.filter(

@@ -43,9 +43,15 @@
                                             <c-btn type="submit" variant="ghost" size="sm">Re-index</c-btn>
                                         </c-form>
                                     {% endif %}
-                                    <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
-                                        <c-btn type="submit" variant="outline" size="sm">Remove</c-btn>
-                                    </c-form>
+                                    <c-btn type="button" variant="outline" size="sm" onclick="document.getElementById('remove-source-{{ src.pk }}').showModal()">Remove</c-btn>
+                                    <c-dialog id="remove-source-{{ src.pk }}" title="Remove source?" description="Remove '{{ src.title }}' and its {{ src.chunk_count }} indexed chunks?">
+                                        <c-slot name="actions">
+                                            <c-btn type="button" variant="outline" onclick="this.closest('dialog').close()">Cancel</c-btn>
+                                            <c-form action="{% url 'context_source_delete' library.pk src.pk %}">
+                                                <c-btn type="submit" variant="destructive">Remove</c-btn>
+                                            </c-form>
+                                        </c-slot>
+                                    </c-dialog>
                                 </div>
                             {% endif %}
                         </div>
@@ -66,9 +72,15 @@
                 <h3 id="danger-title" class="text-destructive text-sm font-semibold">Danger zone</h3>
                 <p class="text-muted-foreground text-xs">Permanently delete this library, all sources, and all indexed chunks.</p>
             </div>
-            <c-form action="{% url 'context_library_delete' library.pk %}">
-                <c-btn type="submit" variant="destructive" size="sm">Delete library</c-btn>
-            </c-form>
+            <c-btn type="button" variant="destructive" size="sm" onclick="document.getElementById('delete-library-{{ library.pk }}').showModal()">Delete library</c-btn>
+            <c-dialog id="delete-library-{{ library.pk }}" title="Delete library?" description="Permanently delete '{{ library.name }}', all sources, and all indexed chunks?">
+                <c-slot name="actions">
+                    <c-btn type="button" variant="outline" onclick="this.closest('dialog').close()">Cancel</c-btn>
+                    <c-form action="{% url 'context_library_delete' library.pk %}">
+                        <c-btn type="submit" variant="destructive">Delete library</c-btn>
+                    </c-form>
+                </c-slot>
+            </c-dialog>
         </section>
     {% endif %}
 </div>

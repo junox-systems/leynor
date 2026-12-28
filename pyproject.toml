@@ -48,6 +48,7 @@ dependencies = [
     "pydantic-ai>=2.60,<3",
     "cryptography>=48.0.0",
     "xberg>=1.5.5",
+    "magika>=1.0.3",
 ]
 
 # Heavy media dependencies. The web image runs `uv sync` without this extra;

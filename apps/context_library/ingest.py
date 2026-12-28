@@ -6,11 +6,18 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import mimetypes
 from pathlib import Path
+import re
+import tempfile
 
 from django.db import transaction
 import xberg
 
 from .models import ContextChunk, ContextSource
+
+_DATA_URI_RE = re.compile(
+    r"!\[[^\]]*\]\(data:[^)]+\)|data:image/[^\s)\"'>]+",
+    re.IGNORECASE,
+)
 
 
 def _run_async(coro):
@@ -45,23 +52,34 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
         output_format="markdown",
         chunking=xberg.ChunkingConfig(max_characters=800, overlap=100),
     )
-    if source.file:
-        name = Path(source.file.name).name
-        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        with source.file.open("rb") as fh:
-            data = fh.read()
-        inp = xberg.ExtractInput(kind="bytes", bytes=data, mime_type=mime, filename=name)
-    elif source.body.strip():
-        inp = xberg.ExtractInput(
-            kind="bytes",
-            bytes=source.body.encode("utf-8"),
-            mime_type="text/markdown",
-            filename=f"{source.title or 'source'}.md",
-        )
-    else:
-        return []
+    tmp_path: Path | None = None
+    try:
+        if source.file:
+            name = Path(source.file.name).name
+            suffix = Path(name).suffix
+            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+                with source.file.open("rb") as fh:
+                    while chunk := fh.read(1024 * 1024):
+                        tmp.write(chunk)
+            inp = xberg.ExtractInput(
+                kind="uri", uri=str(tmp_path), mime_type=mime, filename=name
+            )
+        elif source.body.strip():
+            inp = xberg.ExtractInput(
+                kind="bytes",
+                bytes=source.body.encode("utf-8"),
+                mime_type="text/markdown",
+                filename=f"{source.title or 'source'}.md",
+            )
+        else:
+            return []
 
-    output = _run_async(xberg.extract(inp, config=config))
+        output = _run_async(xberg.extract(inp, config=config))
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     if not output.results:
         return []
     doc = output.results[0]
@@ -72,7 +90,9 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
     results: list[tuple[str, str, float]] = []
     current_heading = ""
     for raw in raw_chunks:
-        cleaned = raw.strip()
+        cleaned = _DATA_URI_RE.sub("", raw).strip()
+        if not cleaned:
+            continue
         heading = _extract_heading(cleaned)
         if heading:
             current_heading = heading

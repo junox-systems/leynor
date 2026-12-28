@@ -412,3 +412,109 @@ def test_context_library_rbac_member_and_admin_denied_mutations(client, ctx_env)
     client.force_login(admin)
     assert client.post(reverse("context_library_delete", args=[lib.pk])).status_code == 403
     assert ContextLibrary.objects.filter(pk=lib.pk).exists()
+
+
+@pytest.mark.django_db
+def test_source_upload_magic_bytes_and_safe_path(client, ctx_env, monkeypatch):
+    monkeypatch.setattr("apps.context_library.views.async_task", lambda *a, **kw: None)
+    client.force_login(ctx_env["user"])
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Hardened", role=ContextRole.CONTENT
+    )
+    upload_url = reverse("context_source_upload", args=[lib.pk])
+
+    fake_pdf = client.post(upload_url, {"file": SimpleUploadedFile("fake.pdf", b"not a pdf")})
+    assert fake_pdf.status_code == 400
+    assert "PDF" in fake_pdf.json()["error"]
+
+    fake_docx = client.post(upload_url, {"file": SimpleUploadedFile("fake.docx", b"not a zip")})
+    assert fake_docx.status_code == 400
+    assert "DOCX" in fake_docx.json()["error"]
+
+    binary_txt = client.post(upload_url, {"file": SimpleUploadedFile("bin.txt", b"abc\x00def")})
+    assert binary_txt.status_code == 400
+    assert "binary" in binary_txt.json()["error"].lower()
+
+    html_as_md = client.post(
+        upload_url,
+        {"file": SimpleUploadedFile("trap.md", b"<!doctype html><html><script>alert(1)</script></html>")},
+    )
+    assert html_as_md.status_code == 400
+    assert "does not match .md" in html_as_md.json()["error"]
+
+    ok = client.post(
+        upload_url,
+        {"file": SimpleUploadedFile("valid-note.md", b"# Hello\n\nClean UTF-8 body.")},
+    )
+    assert ok.status_code == 201
+    src = ContextSource.objects.get(pk=ok.json()["id"])
+    assert "valid-note" not in src.file.name
+    assert src.file.name.startswith(f"context/{ctx_env['org'].pk}/")
+    assert src.file.name.endswith(".md")
+    if src.file:
+        src.file.delete(save=False)
+
+
+@pytest.mark.django_db
+def test_ingest_strips_data_uri_and_source_detail_paginates(client, ctx_env):
+    client.force_login(ctx_env["user"])
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Book Lib", role=ContextRole.CONTENT
+    )
+    src = ContextSource.objects.create(
+        library=lib,
+        title="SVG Book",
+        body="# Chapter 1\n\n![](data:image/svg+xml;base64,PHN2Zy8+)\n\nReal readable text.",
+    )
+    ingest_source(src)
+    assert "data:image" not in src.chunks.first().content
+
+    # Seed 55 chunks and verify 50/page pagination.
+    ContextChunk.objects.bulk_create(
+        [
+            ContextChunk(
+                organization=ctx_env["org"],
+                library=lib,
+                source=src,
+                role=ContextRole.CONTENT,
+                chunk_index=i + 1,
+                heading="Ch",
+                content=f"Chunk {i + 1}",
+                char_count=8,
+                signal_score=1.0,
+            )
+            for i in range(55)
+        ]
+    )
+    p1 = client.get(reverse("context_source_detail", args=[lib.pk, src.pk]))
+    p2 = client.get(reverse("context_source_detail", args=[lib.pk, src.pk]) + "?page=2")
+    assert p1.status_code == 200
+    assert p2.status_code == 200
+    assert len(p1.context["chunks"]) == 50
+    assert len(p2.context["chunks"]) == 6
+
+
+@pytest.mark.django_db
+def test_reap_stuck_sources_default_exceeds_q_timeout(ctx_env):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Reap Lib", role=ContextRole.CONTENT
+    )
+    still_running = ContextSource.objects.create(
+        library=lib,
+        title="20m",
+        body="Body",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now() - timedelta(minutes=20),
+    )
+    truly_stuck = ContextSource.objects.create(
+        library=lib,
+        title="40m",
+        body="Body",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=timezone.now() - timedelta(minutes=40),
+    )
+    assert reap_stuck_sources() == 1
+    still_running.refresh_from_db()
+    truly_stuck.refresh_from_db()
+    assert still_running.status == SourceStatus.PROCESSING
+    assert truly_stuck.status == SourceStatus.FAILED

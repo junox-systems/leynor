@@ -1,5 +1,8 @@
 """ContextLibrary: standalone Synthesizer (How) and Content (What) store on ParadeDB."""
 
+from pathlib import Path
+import uuid
+
 from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -7,6 +10,11 @@ from django.db.backends.ddl_references import Statement
 from paradedb import ParadeDBIndex, ParadeDBManager, Tokenizer
 
 from apps.core.models import BaseModel
+
+
+def _context_upload_path(instance, filename: str) -> str:
+    ext = Path(filename).suffix.lower()
+    return f"context/{instance.library.organization_id}/{uuid.uuid4().hex}{ext}"
 
 
 class PostgresParadeDBIndex(ParadeDBIndex):
@@ -96,7 +104,7 @@ class ContextSource(BaseModel):
     )
     title = models.CharField(max_length=160)
     body = models.TextField(blank=True)
-    file = models.FileField(upload_to="context/", blank=True)
+    file = models.FileField(upload_to=_context_upload_path, max_length=255, blank=True)
     status = models.CharField(
         max_length=20, choices=SourceStatus.choices, default=SourceStatus.PENDING
     )

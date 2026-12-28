@@ -1,17 +1,24 @@
 """ContextLibrary views: manage Synthesizer (How) & Content (What) libraries."""
 
+import codecs
+from functools import lru_cache
 from pathlib import Path
+import zipfile
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Count, Sum
+from django.db.models.functions import Coalesce
 from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 from django_q.tasks import async_task
+from magika import Magika
 
 from apps.orgs import rbac
 
@@ -20,7 +27,69 @@ from .models import ContextLibrary, ContextRole, ContextSource, SourceStatus
 
 MAX_UPLOAD_FILES = 10
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+MAX_ZIP_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
+MAX_ZIP_ENTRIES = 10_000
 ALLOWED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".epub", ".docx", ".md", ".markdown", ".txt"})
+_MAGIKA_ALLOWED_LABELS = {
+    ".pdf": frozenset({"pdf"}),
+    ".docx": frozenset({"docx", "zip"}),
+    ".epub": frozenset({"epub", "zip"}),
+    ".md": frozenset({"markdown", "txt"}),
+    ".markdown": frozenset({"markdown", "txt"}),
+    ".txt": frozenset({"txt", "markdown"}),
+}
+
+
+@lru_cache(maxsize=1)
+def _magika() -> Magika:
+    return Magika()
+
+
+def _validate_uploaded_file(uploaded, ext: str) -> str | None:
+    """Validate deterministic structure first, then Magika content type."""
+    try:
+        uploaded.seek(0)
+        if ext == ".pdf":
+            if uploaded.read(5) != b"%PDF-":
+                return "Invalid PDF file."
+        elif ext in {".docx", ".epub"}:
+            try:
+                with zipfile.ZipFile(uploaded) as zf:
+                    infos = zf.infolist()
+                    if len(infos) > MAX_ZIP_ENTRIES:
+                        return "Archive has too many entries."
+                    if sum(i.file_size for i in infos) > MAX_ZIP_UNCOMPRESSED_BYTES:
+                        return "Archive uncompressed size exceeds limit."
+                    names = set(zf.namelist())
+                    if ext == ".docx" and "word/document.xml" not in names:
+                        return "Invalid DOCX file."
+                    if ext == ".epub" and "META-INF/container.xml" not in names and "mimetype" not in names:
+                        return "Invalid EPUB file."
+            except (zipfile.BadZipFile, OSError):
+                return f"Invalid {ext.lstrip('.').upper()} archive."
+        else:
+            decoder = codecs.getincrementaldecoder("utf-8")()
+            while chunk := uploaded.read(1024 * 1024):
+                if b"\x00" in chunk:
+                    return "Text file contains binary NUL bytes."
+                try:
+                    decoder.decode(chunk, False)
+                except UnicodeDecodeError:
+                    return "Text file must be valid UTF-8."
+            try:
+                decoder.decode(b"", True)
+            except UnicodeDecodeError:
+                return "Text file must be valid UTF-8."
+
+        stream = getattr(uploaded, "file", uploaded)
+        stream.seek(0)
+        result = _magika().identify_stream(stream)
+        if not result.ok or result.output.label not in _MAGIKA_ALLOWED_LABELS[ext]:
+            detected = result.output.label if result.ok else "unknown"
+            return f"File content ({detected}) does not match {ext} extension."
+    finally:
+        uploaded.seek(0)
+    return None
 
 
 def _organization(request):
@@ -61,8 +130,8 @@ def library_index(request):
         ContextLibrary.objects.for_org(org)
         .select_related("brand", "campaign")
         .annotate(
-            source_count=Count("sources", distinct=True),
-            chunk_count=Count("chunks", distinct=True),
+            source_count=Count("sources"),
+            chunk_count=Coalesce(Sum("sources__chunk_count"), 0),
         )
     )
     if role in ContextRole.values:
@@ -149,12 +218,15 @@ def source_upload(request, pk):
         return JsonResponse({"error": "File is empty."}, status=400)
     if uploaded.size > MAX_UPLOAD_BYTES:
         return JsonResponse({"error": "File exceeds 100 MB limit."}, status=400)
-    if Path(uploaded.name).suffix.lower() not in ALLOWED_UPLOAD_EXTENSIONS:
+    ext = Path(uploaded.name).suffix.lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
         allowed = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
         return JsonResponse(
             {"error": f"Unsupported file type. Allowed: {allowed}."},
             status=400,
         )
+    if err := _validate_uploaded_file(uploaded, ext):
+        return JsonResponse({"error": err}, status=400)
 
     stem = Path(uploaded.name).stem.replace("-", " ").replace("_", " ").strip()
     title = stem[:160] or "Untitled source"
@@ -175,13 +247,16 @@ def source_upload(request, pk):
 def source_detail(request, pk, source_pk):
     library = _library(request, pk)
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
+    paginator = Paginator(source.chunks.all(), 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
     return render(
         request,
         "context_library/source_detail.html",
         {
             "library": library,
             "source": source,
-            "chunks": source.chunks.all(),
+            "chunks": page_obj,
+            "page_obj": page_obj,
             "can_manage": rbac.check_access(
                 request, "orgs.change_organization", library.organization
             ),
@@ -193,11 +268,11 @@ def source_detail(request, pk, source_pk):
 @require_http_methods(["POST"])
 def library_delete(request, pk):
     library = _library(request, pk, perm="orgs.delete_organization")
-    for src in library.sources.exclude(file=""):
-        if src.file:
-            src.file.delete(save=False)
+    files = [(src.file.storage, src.file.name) for src in library.sources.exclude(file="") if src.file]
     name = library.name
-    library.delete()
+    with transaction.atomic():
+        library.delete()
+        transaction.on_commit(lambda: [storage.delete(key) for storage, key in files])
     messages.success(request, f"Deleted library '{name}'.")
     return redirect("context_library")
 
@@ -233,8 +308,11 @@ def source_retry(request, pk, source_pk):
 def source_delete(request, pk, source_pk):
     library = _library(request, pk, perm="orgs.change_organization")
     source = get_object_or_404(ContextSource, pk=source_pk, library=library)
-    if source.file:
-        source.file.delete(save=False)
-    source.delete()
+    file_ref = (source.file.storage, source.file.name) if source.file else None
+    with transaction.atomic():
+        source.delete()
+        if file_ref is not None:
+            storage, key = file_ref
+            transaction.on_commit(lambda: storage.delete(key))
     messages.success(request, f"Removed '{source.title}'.")
     return redirect("context_library_detail", pk=library.pk)

@@ -26,9 +26,15 @@
                         <c-btn type="submit" variant="outline" size="sm">Re-index</c-btn>
                     </c-form>
                 {% endif %}
-                <c-form action="{% url 'context_source_delete' library.pk source.pk %}">
-                    <c-btn type="submit" variant="destructive" size="sm">Remove</c-btn>
-                </c-form>
+                <c-btn type="button" variant="destructive" size="sm" onclick="document.getElementById('remove-source-{{ source.pk }}').showModal()">Remove</c-btn>
+                <c-dialog id="remove-source-{{ source.pk }}" title="Remove source?" description="Remove '{{ source.title }}' and its {{ source.chunk_count }} indexed chunks?">
+                    <c-slot name="actions">
+                        <c-btn type="button" variant="outline" onclick="this.closest('dialog').close()">Cancel</c-btn>
+                        <c-form action="{% url 'context_source_delete' library.pk source.pk %}">
+                            <c-btn type="submit" variant="destructive">Remove</c-btn>
+                        </c-form>
+                    </c-slot>
+                </c-dialog>
             </div>
         {% endif %}
     </header>
@@ -38,23 +44,42 @@
     {% endif %}
 
     <section class="space-y-3" aria-labelledby="chunks-title">
-        <h3 id="chunks-title" class="text-sm font-semibold">Chunks ({{ chunks|length }})</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="chunks-title" class="text-sm font-semibold">Chunks ({{ page_obj.paginator.count }})</h3>
+            {% if page_obj.has_other_pages %}
+                <span class="text-muted-foreground text-xs">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+            {% endif %}
+        </div>
         {% if chunks %}
             <div class="space-y-3">
                 {% for chunk in chunks %}
                     <c-card>
-                        <div class="space-y-2">
+                        <div class="min-w-0 space-y-2">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <span class="text-sm font-medium">
                                     #{{ chunk.chunk_index }}{% if chunk.heading %} · {{ chunk.heading }}{% endif %}
                                 </span>
                                 <span class="text-muted-foreground text-xs">{{ chunk.char_count }} chars</span>
                             </div>
-                            <p class="text-sm whitespace-pre-wrap">{{ chunk.content }}</p>
+                            <p class="overflow-hidden break-words text-sm whitespace-pre-wrap">{{ chunk.content }}</p>
                         </div>
                     </c-card>
                 {% endfor %}
             </div>
+            {% if page_obj.has_other_pages %}
+                <nav class="flex items-center justify-between pt-2" aria-label="Chunks pagination">
+                    <div>
+                        {% if page_obj.has_previous %}
+                            <c-btn href="?page={{ page_obj.previous_page_number }}" variant="outline" size="sm">Previous</c-btn>
+                        {% endif %}
+                    </div>
+                    <div>
+                        {% if page_obj.has_next %}
+                            <c-btn href="?page={{ page_obj.next_page_number }}" variant="outline" size="sm">Next</c-btn>
+                        {% endif %}
+                    </div>
+                </nav>
+            {% endif %}
         {% else %}
             <p class="text-muted-foreground text-sm">No chunks indexed yet.</p>
         {% endif %}
