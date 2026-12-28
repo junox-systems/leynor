@@ -269,6 +269,30 @@ def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env):
 
 
 @pytest.mark.django_db
+def test_seed_schedules_idempotent():
+    from django.apps import apps
+    from django_q.models import Schedule
+
+    from apps.context_library.apps import seed_schedules
+
+    cfg = apps.get_app_config("context_library")
+    seed_schedules(sender=cfg)
+    seed_schedules(sender=cfg)
+    names = set(
+        Schedule.objects.filter(name__startswith="context_library.").values_list(
+            "name", flat=True
+        )
+    )
+    assert names == {
+        "context_library.reap_stuck_sources",
+        "context_library.prune_retrieval_logs",
+    }
+    reap = Schedule.objects.get(name="context_library.reap_stuck_sources")
+    assert reap.func == "apps.context_library.tasks.reap_stuck_sources"
+    assert reap.minutes == 5
+
+
+@pytest.mark.django_db
 def test_source_retry_resets_attempts_and_skips_processing(client, ctx_env, monkeypatch):
     client.force_login(ctx_env["user"])
     lib = ContextLibrary.objects.create(

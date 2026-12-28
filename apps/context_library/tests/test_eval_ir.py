@@ -206,6 +206,28 @@ def test_rm3_extracts_frequent_corpus_terms():
 
 
 @pytest.mark.django_db
+def test_rm3_uses_full_chunk_tf_past_12_tokens():
+    org = Organization.objects.create(name="RM3 TF Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Guide")
+    filler = " ".join(f"filler{i}" for i in range(15))
+    chunk = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="Intro",
+        content=f"{filler} retention retention retention",
+        char_count=len(filler) + 30,
+        signal_score=1.0,
+    )
+    chunk.bm25 = 2.0
+    extra = _rm3_expand_terms([chunk], ["intro"], extra=2)
+    assert extra[0] == "retention"
+
+
+@pytest.mark.django_db
 def test_ir_benchmark_mrr_and_recall():
     if connection.vendor != "postgresql":
         pytest.skip("Requires ParadeDB PostgreSQL")

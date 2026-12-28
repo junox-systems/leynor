@@ -85,17 +85,29 @@ def _scope_queryset(
     return qs
 
 
+_RM3_STOPWORDS = frozenset(
+    {
+        "about", "after", "also", "been", "being", "both", "could", "does",
+        "each", "from", "have", "here", "into", "just", "like", "make", "more",
+        "most", "note", "only", "other", "over", "should", "some", "such",
+        "than", "that", "their", "them", "then", "there", "these", "they",
+        "this", "those", "very", "were", "what", "when", "where", "which",
+        "will", "with", "would", "your",
+    }
+)
+
+
 def _rm3_expand_terms(
     hits: list[ContextChunk], base_terms: list[str], *, extra: int = 4
 ) -> list[str]:
-    """Extract top BM25-weighted corpus terms from initial hits for zero-LLM RM3 PRF."""
+    """Extract top BM25 x TF corpus terms from initial hits for zero-LLM RM3 PRF."""
     base_set = set(base_terms)
     weights: Counter[str] = Counter()
     for chunk in hits[:5]:
         bm25 = float(getattr(chunk, "bm25", 0.0) or 0.0)
         weight = bm25 if bm25 > 0.0 else 1.0
-        for tok in _query_terms(f"{chunk.heading} {chunk.content}"):
-            if tok not in base_set and len(tok) >= 4:
+        for tok in re.findall(r"[a-z0-9]{4,}", f"{chunk.heading} {chunk.content}".lower()):
+            if tok not in base_set and tok not in _RM3_STOPWORDS:
                 weights[tok] += weight
     return [term for term, _ in weights.most_common(extra)]
 
