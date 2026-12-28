@@ -413,3 +413,96 @@ def test_rm3_skips_prf_when_guard_trips(monkeypatch):
     hits = _paradedb_candidates(_SeqQS(), ["weak", "missing"], limit=5)
     assert hits == [low_hit]
     assert prf_called == []
+
+
+@pytest.mark.django_db
+def test_expand_neighbors_respects_exclude_ids_and_logs_null_scores():
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires ParadeDB PostgreSQL")
+
+    org = Organization.objects.create(name="Exclude NB Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Guide")
+    c0 = ContextChunk.objects.create(
+        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        chunk_index=0, heading="Setup", content="Excluded intro neighbor.", char_count=24, signal_score=1.0,
+    )
+    c1 = ContextChunk.objects.create(
+        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        chunk_index=1, heading="Core", content="Unicorn framework drives saves.", char_count=31, signal_score=1.5,
+    )
+    c2 = ContextChunk.objects.create(
+        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        chunk_index=2, heading="Proof", content="Included proof neighbor.", char_count=24, signal_score=1.0,
+    )
+
+    merged, total = _expand_neighbors(
+        [c1], max_chars=200, used_chars=31, exclude_ids=[c0.pk]
+    )
+    assert [c.pk for c in merged] == [c1.pk, c2.pk]
+    assert total == 55
+    assert merged[1].bm25 is None
+
+    pack = retrieve(
+        "unicorn framework",
+        organization=org,
+        exclude_ids=[c0.pk],
+        expand_neighbors=True,
+        caller="eval.exclude_nb",
+    )
+    assert [c.pk for c in pack.content] == [c1.pk, c2.pk]
+    log = RetrievalLog.objects.get(organization=org, caller="eval.exclude_nb")
+    assert str(c0.pk) not in log.returned_chunk_ids
+    scores_by_id = dict(zip(log.returned_chunk_ids, log.scores, strict=True))
+    assert scores_by_id[str(c1.pk)] is not None
+    assert scores_by_id[str(c1.pk)] > 0
+    assert scores_by_id[str(c2.pk)] is None
+
+
+@pytest.mark.django_db
+def test_single_word_heading_match_triggers_rm3_fallback(monkeypatch):
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires ParadeDB PostgreSQL")
+
+    org = Organization.objects.create(name="RM3 Heading Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    src = ContextSource.objects.create(library=lib, title="Guide")
+    ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="Strategy",
+        content="Carousel benchmarks drive saves.",
+        char_count=32,
+        signal_score=1.2,
+    )
+    c_related = ContextChunk.objects.create(
+        organization=org,
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=1,
+        heading="Details",
+        content="Carousel benchmarks guide weekly posting cadence.",
+        char_count=49,
+        signal_score=1.1,
+    )
+
+    called = []
+    real_rm3 = _rm3_expand_terms
+
+    def _spy(hits, base_terms, *, extra=4):
+        called.append(base_terms)
+        return real_rm3(hits, base_terms, extra=extra)
+
+    monkeypatch.setattr("apps.context_library.services._rm3_expand_terms", _spy)
+    pack = retrieve(
+        "strategy zzzmissing",
+        organization=org,
+        expand_neighbors=False,
+        caller="eval.rm3_heading",
+    )
+    assert called, "Single-word heading hit must not short-circuit Pass 2 RM3"
+    assert c_related.pk in {c.pk for c in pack.content}

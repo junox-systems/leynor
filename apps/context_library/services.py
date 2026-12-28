@@ -104,6 +104,7 @@ def _paradedb_candidates(base_qs, terms: list[str], *, limit: int) -> list[Conte
     if not terms:
         return list(base_qs.order_by("-signal_score", "-created_at")[:limit])
     joined = " ".join(terms)
+    heading_match_all = Q(heading=ParadeDB(Boost(MatchAll(joined), 2.0)))
     heading_boosted = Q(heading=ParadeDB(Boost(MatchAny(joined), 2.0)))
     phrase_clause = (
         Q(content=ParadeDB(Boost(Phrase(" ".join(terms[:4])), 1.5)))
@@ -112,7 +113,7 @@ def _paradedb_candidates(base_qs, terms: list[str], *, limit: int) -> list[Conte
     )
 
     hits = list(
-        base_qs.filter(Q(content=ParadeDB(MatchAll(joined))) | heading_boosted | phrase_clause)
+        base_qs.filter(Q(content=ParadeDB(MatchAll(joined))) | heading_match_all | phrase_clause)
         .annotate(bm25=Score())
         .order_by("-bm25", "-signal_score")[:limit]
     )
@@ -193,12 +194,16 @@ def select_for_pack(
 
 
 def _expand_neighbors(
-    chosen: list[ContextChunk], *, max_chars: int, used_chars: int
+    chosen: list[ContextChunk],
+    *,
+    max_chars: int,
+    used_chars: int,
+    exclude_ids=(),
 ) -> tuple[list[ContextChunk], int]:
     """Attach +-1 adjacent chunks from the same source when char budget permits."""
     if not chosen or used_chars >= max_chars:
         return chosen, used_chars
-    seen = {c.pk for c in chosen}
+    seen = {c.pk for c in chosen} | set(exclude_ids)
     filters = Q()
     for chunk in chosen:
         idxs = [i for i in (chunk.chunk_index - 1, chunk.chunk_index + 1) if i >= 0]
@@ -212,6 +217,7 @@ def _expand_neighbors(
     for nb in neighbors:
         if used_chars + nb.char_count > max_chars:
             continue
+        nb.bm25 = None
         merged.append(nb)
         used_chars += nb.char_count
     merged.sort(key=lambda c: (str(c.source_id), c.chunk_index))
@@ -254,7 +260,10 @@ def retrieve(
     )
     if expand_neighbors:
         synth_chosen, synth_chars = _expand_neighbors(
-            synth_chosen, max_chars=per_role_chars, used_chars=synth_chars
+            synth_chosen,
+            max_chars=per_role_chars,
+            used_chars=synth_chars,
+            exclude_ids=exclude_ids,
         )
 
     content_exclude = [*exclude_ids, *(c.pk for c in synth_chosen)]
@@ -274,11 +283,11 @@ def retrieve(
     )
     if expand_neighbors:
         content_chosen, content_chars = _expand_neighbors(
-            content_chosen, max_chars=per_role_chars, used_chars=content_chars
+            content_chosen,
+            max_chars=per_role_chars,
+            used_chars=content_chars,
+            exclude_ids=content_exclude,
         )
-        synth_ids = {c.pk for c in synth_chosen}
-        content_chosen = [c for c in content_chosen if c.pk not in synth_ids]
-        content_chars = sum(c.char_count for c in content_chosen)
 
     total_chars = synth_chars + content_chars
     all_chosen = synth_chosen + content_chosen
@@ -290,7 +299,12 @@ def retrieve(
             brand_id=getattr(brand, "pk", None),
             campaign_id=getattr(campaign, "pk", None),
             returned_chunk_ids=[str(c.pk) for c in all_chosen],
-            scores=[round(float(getattr(c, "bm25", 0.0) or 0.0), 4) for c in all_chosen],
+            scores=[
+                None
+                if getattr(c, "bm25", None) is None
+                else round(float(c.bm25), 4)
+                for c in all_chosen
+            ],
             total_chars=total_chars,
         )
     except Exception:
