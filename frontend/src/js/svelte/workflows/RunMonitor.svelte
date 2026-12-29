@@ -1,5 +1,7 @@
 <script>
   import { untrack } from "svelte";
+  import WorkflowCanvas from "./WorkflowCanvas.svelte";
+  import { graphToFlow, readCookie } from "../../workflows/graph.js";
 
   let { run: initialRun, can_manage = false, urls = {} } = $props();
 
@@ -7,18 +9,49 @@
   let noteByStep = $state({});
   let actionBusy = $state(false);
   let errorMsg = $state("");
+  let mobileTab = $state("steps"); // steps | graph
+  let showRunIO = $state(false);
+  let selectedStepKey = $state(
+    untrack(
+      () =>
+        initialRun?.steps?.find((s) => s.status === "waiting_human")?.step_key ??
+        initialRun?.steps?.find((s) => s.status === "failed")?.step_key ??
+        initialRun?.steps?.[0]?.step_key ??
+        null,
+    ),
+  );
 
   const isTerminal = $derived(
     run.status === "succeeded" || run.status === "failed" || run.status === "cancelled",
   );
   const shouldPoll = $derived(run.status === "pending" || run.status === "running");
 
-  function readCookie(cookieName) {
-    const match = document.cookie
-      .split("; ")
-      .find((row) => row.startsWith(`${cookieName}=`));
-    return match ? decodeURIComponent(match.split("=").slice(1).join("=")) : "";
-  }
+  const stepByKey = $derived(Object.fromEntries((run.steps ?? []).map((s) => [s.step_key, s])));
+  const selectedStep = $derived(stepByKey[selectedStepKey] ?? run.steps?.[0] ?? null);
+  const waitingStep = $derived(
+    (run.steps ?? []).find((s) => s.status === "waiting_human") ?? null,
+  );
+
+  const syntheticGraph = $derived({
+    nodes: (run.steps ?? []).map((s) => ({
+      step_key: s.step_key,
+      kind: s.kind,
+      label: s.step_key,
+      depends_on: Array.isArray(s.depends_on) ? s.depends_on : [],
+    })),
+  });
+
+  let flowNodes = $state.raw([]);
+  let flowEdges = $state.raw([]);
+
+  $effect(() => {
+    const { nodes, edges } = graphToFlow(syntheticGraph, {
+      stepStates: stepByKey,
+      selectedKey: selectedStep?.step_key ?? null,
+    });
+    flowNodes = nodes;
+    flowEdges = edges;
+  });
 
   async function refresh() {
     try {
@@ -37,9 +70,14 @@
     return () => clearInterval(timer);
   });
 
-  async function resumeGate(stepKey, approved) {
-    const targetUrl = urls.resume?.[stepKey];
+  async function resumeGate(step, approved) {
+    const targetUrl = urls.resume?.[step.step_key];
     if (!targetUrl || actionBusy) return;
+    const note = (noteByStep[step.step_key] ?? "").trim();
+    if (step.output?.require_note && !note) {
+      errorMsg = "Reviewer note is required for this gate.";
+      return;
+    }
     errorMsg = "";
     actionBusy = true;
     try {
@@ -52,7 +90,7 @@
         },
         body: JSON.stringify({
           approved,
-          note: noteByStep[stepKey] ?? "",
+          note,
         }),
       });
       const data = await resp.json();
@@ -97,7 +135,7 @@
   }
 </script>
 
-<div class="space-y-6">
+<div class="space-y-4">
   <section class="card">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
@@ -108,86 +146,217 @@
           {run.progress.done}/{run.progress.total} steps · v{run.workflow_version}
         </span>
       </div>
-      {#if can_manage && !isTerminal}
+      <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
           class="btn"
           data-variant="outline"
           data-size="sm"
-          disabled={actionBusy}
-          onclick={cancelRun}
+          onclick={() => {
+            showRunIO = !showRunIO;
+          }}
         >
-          Cancel run
+          {showRunIO ? "Hide Run I/O" : "Run I/O"}
         </button>
-      {/if}
+        {#if can_manage && !isTerminal}
+          <button
+            type="button"
+            class="btn"
+            data-variant="outline"
+            data-size="sm"
+            disabled={actionBusy}
+            onclick={cancelRun}
+          >
+            Cancel run
+          </button>
+        {/if}
+      </div>
     </header>
-    {#if errorMsg || run.error}
-      <section>
-        <div class="alert" data-variant="destructive" role="alert">
-          <section>{errorMsg || run.error}</section>
-        </div>
+
+    {#if errorMsg || run.error || showRunIO}
+      <section class="space-y-3">
+        {#if errorMsg || run.error}
+          <div class="alert" data-variant="destructive" role="alert">
+            <section>{errorMsg || run.error}</section>
+          </div>
+        {/if}
+        {#if showRunIO}
+          <div class="grid gap-3 md:grid-cols-2">
+            <div>
+              <div class="mb-1 text-xs font-semibold">Run Input</div>
+              <pre class="bg-muted overflow-x-auto rounded-md p-2.5 text-xs">{JSON.stringify(run.input ?? {}, null, 2)}</pre>
+            </div>
+            <div>
+              <div class="mb-1 text-xs font-semibold">Run Output</div>
+              <pre class="bg-muted overflow-x-auto rounded-md p-2.5 text-xs">{JSON.stringify(run.output ?? {}, null, 2)}</pre>
+            </div>
+          </div>
+        {/if}
       </section>
     {/if}
   </section>
 
-  <div class="space-y-3">
-    {#each run.steps as step}
-      <section class="card">
-        <header class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="text-sm font-semibold">{step.step_key}</span>
-            <span class="badge" data-variant="outline">{step.kind}</span>
-            <span class="badge" data-variant={step.status === "failed" ? "destructive" : "secondary"}>
-              {step.status}
-            </span>
-          </div>
-          <span class="text-muted-foreground text-xs">
-            Attempt {step.attempt}/{step.max_attempts}
-          </span>
-        </header>
-        <section class="space-y-3">
-          {#if step.error}
-            <p class="text-destructive text-xs">{step.error}</p>
-          {/if}
-          {#if step.status === "waiting_human" && can_manage}
-            <div class="space-y-2 rounded-md border p-3">
-              <p class="text-sm font-medium">{step.output?.prompt ?? "Approval required"}</p>
-              <input
-                type="text"
-                class="input w-full text-sm"
-                placeholder="Optional note"
-                value={noteByStep[step.step_key] ?? ""}
-                oninput={(e) => {
-                  noteByStep = { ...noteByStep, [step.step_key]: e.currentTarget.value };
-                }}
-              />
-              <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  class="btn"
-                  data-size="sm"
-                  disabled={actionBusy}
-                  onclick={() => resumeGate(step.step_key, true)}
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  class="btn"
-                  data-variant="destructive"
-                  data-size="sm"
-                  disabled={actionBusy}
-                  onclick={() => resumeGate(step.step_key, false)}
-                >
-                  Reject
-                </button>
+  <!-- Mobile Steps | Graph Switcher -->
+  <div class="flex gap-2 md:hidden">
+    <button
+      type="button"
+      class="btn flex-1"
+      data-variant={mobileTab === "steps" ? "default" : "outline"}
+      data-size="sm"
+      onclick={() => {
+        mobileTab = "steps";
+      }}
+    >
+      Steps
+    </button>
+    <button
+      type="button"
+      class="btn flex-1"
+      data-variant={mobileTab === "graph" ? "default" : "outline"}
+      data-size="sm"
+      onclick={() => {
+        mobileTab = "graph";
+      }}
+    >
+      Graph
+    </button>
+  </div>
+
+  <div class="grid gap-4 md:grid-cols-12">
+    <!-- Read-only DAG -->
+    <div
+      class="border-border h-[420px] overflow-hidden rounded-lg border md:col-span-7 md:block {mobileTab === 'graph'
+        ? 'block'
+        : 'hidden'}"
+    >
+      <WorkflowCanvas
+        bind:nodes={flowNodes}
+        bind:edges={flowEdges}
+        readonly={true}
+        onselect={(id) => {
+          if (id) selectedStepKey = id;
+        }}
+      />
+    </div>
+
+    <!-- Step List (mobile) + Selected Step Inspector -->
+    <div class="space-y-3 md:col-span-5">
+      <div class="space-y-2 md:hidden {mobileTab === 'steps' ? 'block' : 'hidden'}">
+        {#each run.steps as step}
+          <button
+            type="button"
+            class="border-border bg-card flex w-full items-center justify-between gap-2 rounded-lg border p-3 text-left {selectedStep?.step_key === step.step_key
+              ? 'border-primary ring-ring/30 ring-2'
+              : ''}"
+            onclick={() => {
+              selectedStepKey = step.step_key;
+            }}
+          >
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold">{step.step_key}</div>
+              <div class="text-muted-foreground text-xs">
+                {step.kind} · Attempt {step.attempt}/{step.max_attempts}
               </div>
             </div>
-          {:else if Object.keys(step.output ?? {}).length}
-            <pre class="bg-muted overflow-x-auto rounded-md p-3 text-xs">{JSON.stringify(step.output, null, 2)}</pre>
-          {/if}
+            <span class="badge shrink-0" data-variant={step.status === "failed" ? "destructive" : "secondary"}>
+              {step.status}
+            </span>
+          </button>
+        {/each}
+      </div>
+
+      {#if selectedStep}
+        <section class="card">
+          <header class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-semibold">{selectedStep.step_key}</span>
+              <span class="badge" data-variant="outline">{selectedStep.kind}</span>
+              <span class="badge" data-variant={selectedStep.status === "failed" ? "destructive" : "secondary"}>
+                {selectedStep.status}
+              </span>
+            </div>
+            <span class="text-muted-foreground text-xs">
+              Attempt {selectedStep.attempt}/{selectedStep.max_attempts}
+            </span>
+          </header>
+          <section class="space-y-3">
+            {#if selectedStep.error}
+              <p class="text-destructive text-xs">{selectedStep.error}</p>
+            {/if}
+            {#if selectedStep.status === "waiting_human" && can_manage}
+              {@const requireNote = Boolean(selectedStep.output?.require_note)}
+              {@const noteVal = (noteByStep[selectedStep.step_key] ?? "").trim()}
+              <div class="space-y-2 rounded-md border p-3">
+                <p class="text-sm font-medium">{selectedStep.output?.prompt ?? "Approval required"}</p>
+                <input
+                  type="text"
+                  class="input w-full text-base sm:text-sm"
+                  placeholder={requireNote ? "Note required" : "Optional note"}
+                  value={noteByStep[selectedStep.step_key] ?? ""}
+                  oninput={(e) => {
+                    noteByStep = { ...noteByStep, [selectedStep.step_key]: e.currentTarget.value };
+                  }}
+                />
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="btn"
+                    data-size="sm"
+                    disabled={actionBusy || (requireNote && !noteVal)}
+                    onclick={() => resumeGate(selectedStep, true)}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    data-variant="destructive"
+                    data-size="sm"
+                    disabled={actionBusy || (requireNote && !noteVal)}
+                    onclick={() => resumeGate(selectedStep, false)}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            {:else if Object.keys(selectedStep.output ?? {}).length}
+              <pre class="bg-muted overflow-x-auto rounded-md p-3 text-xs">{JSON.stringify(selectedStep.output, null, 2)}</pre>
+            {:else}
+              <p class="text-muted-foreground text-xs">No step output yet.</p>
+            {/if}
+          </section>
         </section>
-      </section>
-    {/each}
+      {/if}
+    </div>
   </div>
 </div>
+
+<!-- Sticky Mobile Approval Bar -->
+{#if waitingStep && can_manage}
+  {@const requireNote = Boolean(waitingStep.output?.require_note)}
+  {@const noteVal = (noteByStep[waitingStep.step_key] ?? "").trim()}
+  <div class="border-border bg-card sticky bottom-0 z-30 mt-4 flex items-center justify-between gap-2 border-t p-3 md:hidden">
+    <span class="truncate text-xs font-medium">{waitingStep.step_key}: approval needed</span>
+    <div class="flex shrink-0 gap-2">
+      <button
+        type="button"
+        class="btn"
+        data-size="sm"
+        disabled={actionBusy || (requireNote && !noteVal)}
+        onclick={() => resumeGate(waitingStep, true)}
+      >
+        Approve
+      </button>
+      <button
+        type="button"
+        class="btn"
+        data-variant="destructive"
+        data-size="sm"
+        disabled={actionBusy || (requireNote && !noteVal)}
+        onclick={() => resumeGate(waitingStep, false)}
+      >
+        Reject
+      </button>
+    </div>
+  </div>
+{/if}
