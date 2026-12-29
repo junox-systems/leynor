@@ -1585,7 +1585,7 @@ wheels = [
 
 [[package]]
 name = "leynor"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "." }
 dependencies = [
     { name = "boto3" },
