@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import zipfile
 
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 from django_q.tasks import async_task
@@ -131,11 +131,7 @@ def _filter_by_tag(qs, tag: str):
     clean = normalize_tags(tag)
     if not clean:
         return qs.none()
-    target = clean[0]
-    if connection.vendor == "postgresql":
-        return qs.filter(tags__contains=[target])
-    ids = [obj.pk for obj in qs if target in (obj.tags or ())]
-    return qs.filter(pk__in=ids)
+    return qs.filter(tags__contains=[clean[0]])
 
 
 def list_libraries(organization, *, tag: str = ""):
@@ -325,12 +321,7 @@ def _scope_queryset(
     if has_raw_tags and not clean_tags:
         return qs.none()
     if clean_tags:
-        if connection.vendor == "postgresql":
-            qs = qs.filter(tags=ParadeDB(MatchAny(" ".join(clean_tags))))
-        else:
-            wanted = set(clean_tags)
-            ids = [c.pk for c in qs.only("pk", "tags") if wanted & set(c.tags.split())]
-            qs = qs.filter(pk__in=ids)
+        qs = qs.filter(tags=ParadeDB(MatchAny(" ".join(clean_tags))))
     if brand is not None:
         qs = qs.filter(Q(brand_id=brand.pk) | Q(brand_id__isnull=True))
     else:

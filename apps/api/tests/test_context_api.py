@@ -4,7 +4,6 @@ from datetime import timedelta
 import uuid
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
 import pytest
@@ -200,9 +199,6 @@ def test_context_api_crud_upload_chunks_and_rbac(client, api_env):
 
 @pytest.mark.django_db
 def test_context_api_retrieve_with_bearer_and_session(client, api_env):
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     lib_res = client.post(
         reverse("api-context-library-list"),
         data={"name": "Playbook", "tags": ["voice"]},

@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-from django.db import connection
 from django.utils import timezone
 import pytest
 
@@ -99,13 +98,6 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
             content=f"Stat {i}: saves increased {10 + i}%.", char_count=34, signal_score=1.2,
         )
 
-    # Use real ParadeDB BM25 on PostgreSQL; only stub on SQLite fallback
-    if connection.vendor != "postgresql":
-        monkeypatch.setattr(
-            "apps.context_library.services._paradedb_candidates",
-            lambda qs, terms, *, limit: list(qs.order_by("chunk_index")[:limit]),
-        )
-
     pack = retrieve(
         "hooks saves",
         organization=org,
@@ -128,9 +120,6 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
 
 @pytest.mark.django_db
 def test_paradedb_heading_boost_and_stemmer():
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     org = Organization.objects.create(name="ParadeDB Org")
 
     lib = ContextLibrary.objects.create(organization=org, name="Playbook")
@@ -222,9 +211,6 @@ def test_rm3_uses_full_chunk_tf_past_12_tokens():
 
 @pytest.mark.django_db
 def test_ir_benchmark_mrr_and_recall():
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     org = Organization.objects.create(name="Bench Org")
     synth = ContextLibrary.objects.create(organization=org, name="Voice", tags=["voice"])
     content = ContextLibrary.objects.create(organization=org, name="Facts", tags=["facts"])
@@ -292,9 +278,6 @@ def test_ir_benchmark_mrr_and_recall():
 
 @pytest.mark.django_db
 def test_tag_filtering_in_retrieve_isolates_matching_chunks():
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     org = Organization.objects.create(name="Tag Org")
     lib = ContextLibrary.objects.create(organization=org, name="Unified Lib")
     src = ContextSource.objects.create(library=lib, title="Mixed Guide")
@@ -341,9 +324,6 @@ def test_tag_filtering_in_retrieve_isolates_matching_chunks():
 
 @pytest.mark.django_db
 def test_rm3_downweight_on_match_all_miss():
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     org = Organization.objects.create(name="RM3 Weight Org")
     lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")
@@ -430,9 +410,6 @@ def test_rm3_skips_prf_when_guard_trips(monkeypatch):
 
 @pytest.mark.django_db
 def test_expand_neighbors_respects_exclude_ids_and_logs_null_scores():
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     org = Organization.objects.create(name="Exclude NB Org")
     lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")
@@ -474,9 +451,6 @@ def test_expand_neighbors_respects_exclude_ids_and_logs_null_scores():
 
 @pytest.mark.django_db
 def test_single_word_heading_match_triggers_rm3_fallback(monkeypatch):
-    if connection.vendor != "postgresql":
-        pytest.skip("Requires ParadeDB PostgreSQL")
-
     org = Organization.objects.create(name="RM3 Heading Org")
     lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")

@@ -11,24 +11,7 @@ import os
 from .base import *  # noqa: F403
 
 # Default to ParadeDB (via testcontainers in conftest.py or TEST_DATABASE_URL).
-# Set TEST_SQLITE=1 only when Docker is unavailable.
-if os.environ.get("TEST_SQLITE") == "1":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": ":memory:",
-        }
-    }
-
-    class DisableMigrations:
-        def __contains__(self, item):
-            return True
-
-        def __getitem__(self, item):
-            return None
-
-    MIGRATION_MODULES = DisableMigrations()
-elif os.environ.get("TEST_DATABASE_URL"):
+if os.environ.get("TEST_DATABASE_URL"):
     DATABASES = {"default": env.db("TEST_DATABASE_URL")}  # noqa: F405
 
 # Use a fast password hasher for tests

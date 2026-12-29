@@ -7,7 +7,6 @@ import uuid
 from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.backends.ddl_references import Statement
 from paradedb import ParadeDBIndex, ParadeDBManager, Tokenizer
 
 from apps.core.models import BaseModel
@@ -42,18 +41,8 @@ def _context_upload_path(instance, filename: str) -> str:
     return f"context/{instance.library.organization_id}/{uuid.uuid4().hex}{ext}"
 
 
-class PostgresParadeDBIndex(ParadeDBIndex):
-    """ParadeDBIndex on PostgreSQL; no-op DDL when running SQLite test DB."""
-
-    def create_sql(self, model, schema_editor, using="", **kwargs):
-        if schema_editor.connection.vendor != "postgresql":
-            return Statement("SELECT 1")
-        return super().create_sql(model, schema_editor, using=using, **kwargs)
-
-    def remove_sql(self, model, schema_editor, **kwargs):
-        if schema_editor.connection.vendor != "postgresql":
-            return Statement("SELECT 1")
-        return super().remove_sql(model, schema_editor, **kwargs)
+# Historical migrations (0001-0012) reference PostgresParadeDBIndex.
+PostgresParadeDBIndex = ParadeDBIndex
 
 
 class ContextLibraryQuerySet(models.QuerySet):
@@ -169,7 +158,7 @@ class ContextChunk(BaseModel):
     class Meta(BaseModel.Meta):
         ordering = ["source", "chunk_index"]
         indexes = [
-            PostgresParadeDBIndex(
+            ParadeDBIndex(
                 name="context_chunk_paradedb_idx",
                 partition_by=["organization_id"],
                 fields={

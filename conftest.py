@@ -11,7 +11,7 @@ import pytest
 
 @pytest.fixture(scope="session")
 def django_db_modify_db_settings():
-    if os.environ.get("TEST_SQLITE") == "1" or os.environ.get("TEST_DATABASE_URL"):
+    if os.environ.get("TEST_DATABASE_URL"):
         yield
         return
 
