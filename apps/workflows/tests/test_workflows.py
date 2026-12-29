@@ -274,13 +274,33 @@ class AICreatorTests(TestCase):
         from pydantic_ai.messages import ModelResponse, ToolCallPart
         from pydantic_ai.models.function import FunctionModel
 
+        calls = {"n": 0}
+
         def responder(messages, info):
+            calls["n"] += 1
             tool_name = info.output_tools[0].name
+            if calls["n"] == 1:
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name=tool_name,
+                            args={
+                                "reply": "<|message_model|><|content_thinking|>Clarify?",
+                                "suggested_name": "<|content_thinking|>Leaked thinking",
+                                "graph": None,
+                            },
+                        )
+                    ]
+                )
             return ModelResponse(
                 parts=[
                     ToolCallPart(
                         tool_name=tool_name,
-                        args={"reply": "<|message_model|><|content_thinking|>Clarify?", "graph": None},
+                        args={
+                            "reply": "<|message_model|>Clarify?",
+                            "suggested_name": "Unused when graph is None",
+                            "graph": None,
+                        },
                     )
                 ]
             )
@@ -293,5 +313,7 @@ class AICreatorTests(TestCase):
                 [{"role": "user", "content": "Build a flow"}]
             )
         mock_llm.assert_called_once_with("workflow.create")
+        assert calls["n"] == 2
         assert draft.reply == "Clarify?"
+        assert draft.suggested_name == ""
         assert draft.graph is None

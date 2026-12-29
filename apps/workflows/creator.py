@@ -79,6 +79,10 @@ def generate_workflow_draft(
 
     @agent.output_validator
     def _validate_draft(ctx: RunContext[None], draft: WorkflowDraft) -> WorkflowDraft:
+        if "<|" in draft.suggested_name or len(draft.suggested_name) > 80:
+            raise ModelRetry(
+                "suggested_name must be a clean short title (<=80 chars) with no special tags or reasoning."
+            )
         if draft.graph is not None:
             try:
                 WorkflowGraph.model_validate(draft.graph.model_dump())
@@ -90,8 +94,20 @@ def generate_workflow_draft(
     result = asyncio.run(agent.run(prompt))
     draft = result.output
     cleaned_reply = _CONTROL_TAG_RE.sub("", draft.reply).strip()
-    if cleaned_reply != draft.reply:
-        draft = draft.model_copy(
-            update={"reply": cleaned_reply or "Updated workflow draft."}
-        )
-    return draft
+    cleaned_name = (
+        ""
+        if (draft.graph is None or "<|" in draft.suggested_name or len(draft.suggested_name) > 80)
+        else draft.suggested_name.strip()
+    )
+    cleaned_desc = (
+        ""
+        if (draft.graph is None or "<|" in draft.suggested_description)
+        else draft.suggested_description.strip()
+    )
+    return draft.model_copy(
+        update={
+            "reply": cleaned_reply or "Updated workflow draft.",
+            "suggested_name": cleaned_name,
+            "suggested_description": cleaned_desc,
+        }
+    )
