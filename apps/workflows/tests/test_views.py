@@ -48,6 +48,9 @@ class WorkflowViewsTests(TestCase):
         creator = self.client.get(reverse("workflow_new"))
         assert creator.status_code == 200
         assert b"workflows/WorkflowCreator" in creator.content
+        assert b"h-[calc(100dvh-3.5rem)]" in creator.content
+        assert b"run_start_template" in creator.content
+        assert b"run_detail_template" in creator.content
 
         edit = self.client.get(reverse("workflow_edit", kwargs={"slug": self.wf.slug}))
         assert edit.status_code == 200
