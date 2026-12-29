@@ -8,12 +8,16 @@ import functools
 import inspect
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 import pydantic_monty
 
 from apps.sandbox.types import MONTY, ErrorKind, ExecLimits, ExecResult, ExecSpec, Runtime
+
+_POOL_CHECKOUT_TIMEOUT_S = 30.0
+_POOL_REQUEST_TIMEOUT_S = 60.0
 
 
 @runtime_checkable
@@ -29,13 +33,15 @@ class SandboxBackend(Protocol):
 
 
 def _monty_limits(limits: ExecLimits) -> pydantic_monty.ResourceLimits:
+    effective_duration = min(limits.max_duration_s, limits.wall_timeout_s)
+    effective_sleep = min(limits.max_sleep_s, limits.wall_timeout_s)
     return {
-        "max_feed_duration_secs": limits.max_duration_s,
-        "max_turn_duration_secs": limits.max_duration_s,
+        "max_feed_duration_secs": effective_duration,
+        "max_turn_duration_secs": effective_duration,
         "max_memory": limits.max_memory_bytes,
         "max_recursion_depth": limits.max_recursion_depth,
         "max_suspensions": limits.max_suspensions,
-        "max_total_sleep_secs": limits.max_sleep_s,
+        "max_total_sleep_secs": effective_sleep,
     }
 
 
@@ -49,6 +55,7 @@ def _classify_monty_error(exc: Exception) -> ErrorKind:
         (
             pydantic_monty.MontyCrashedError,
             pydantic_monty.MontyDisconnectError,
+            pydantic_monty.MontyShutdown,
             pydantic_monty.MontyRefusedError,
             pydantic_monty.MontyConfigurationError,
             pydantic_monty.MontyConnectError,
@@ -56,14 +63,14 @@ def _classify_monty_error(exc: Exception) -> ErrorKind:
     ):
         return "backend"
     msg = str(exc)
-    if msg.startswith("TimeoutError:") or "time limit exceeded" in msg:
+    if "time limit exceeded" in msg or "sandbox wall_timeout_s exceeded" in msg:
         return "timeout"
-    if msg.startswith("MemoryError:") or "memory limit exceeded" in msg:
+    if "memory limit exceeded" in msg:
         return "memory"
-    if msg.startswith("PermissionError:"):
-        return "capability"
-    if "suspension" in msg.lower() or "recursion" in msg.lower():
+    if "suspension limit exceeded" in msg or "maximum recursion depth exceeded" in msg:
         return "limit"
+    if msg.startswith("PermissionError: Permission denied:"):
+        return "capability"
     return "runtime"
 
 
@@ -159,18 +166,29 @@ class MontyBackend:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._sync_pool: pydantic_monty.Monty | None = None
+        self._async_pools: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, pydantic_monty.AsyncMonty
+        ] = weakref.WeakKeyDictionary()
+        self._async_locks: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, asyncio.Lock
+        ] = weakref.WeakKeyDictionary()
         atexit.register(self.close)
 
     def _get_sync_pool(self) -> pydantic_monty.Monty:
         with self._lock:
             if self._sync_pool is None:
-                pool = pydantic_monty.Monty()
+                pool = pydantic_monty.Monty(
+                    checkout_timeout=_POOL_CHECKOUT_TIMEOUT_S,
+                    request_timeout=_POOL_REQUEST_TIMEOUT_S,
+                )
                 pool.__enter__()
                 self._sync_pool = pool
             return self._sync_pool
 
-    def _reset_sync_pool(self) -> None:
+    def _reset_sync_pool(self, failed_pool: pydantic_monty.Monty | None = None) -> None:
         with self._lock:
+            if failed_pool is not None and self._sync_pool is not failed_pool:
+                return
             pool, self._sync_pool = self._sync_pool, None
         if pool is not None:
             try:
@@ -178,8 +196,49 @@ class MontyBackend:
             except Exception:
                 pass
 
+    async def _get_async_pool(self) -> pydantic_monty.AsyncMonty:
+        loop = asyncio.get_running_loop()
+        lock = self._async_locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._async_locks[loop] = lock
+        async with lock:
+            pool = self._async_pools.get(loop)
+            if pool is None:
+                pool = pydantic_monty.AsyncMonty(
+                    checkout_timeout=_POOL_CHECKOUT_TIMEOUT_S,
+                    request_timeout=_POOL_REQUEST_TIMEOUT_S,
+                )
+                await pool.__aenter__()
+                self._async_pools[loop] = pool
+            return pool
+
+    async def _reset_async_pool(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        failed_pool: pydantic_monty.AsyncMonty | None = None,
+    ) -> None:
+        lock = self._async_locks.get(loop)
+        if lock is None:
+            pool = self._async_pools.pop(loop, None)
+        else:
+            async with lock:
+                current = self._async_pools.get(loop)
+                if failed_pool is not None and current is not failed_pool:
+                    return
+                pool = self._async_pools.pop(loop, None)
+        if pool is not None:
+            try:
+                await pool.__aexit__(None, None, None)
+            except Exception:
+                pass
+
     def close(self) -> None:
         self._reset_sync_pool()
+
+    async def aclose(self) -> None:
+        loop = asyncio.get_running_loop()
+        await self._reset_async_pool(loop)
 
     def _precheck(self, spec: ExecSpec, start: float) -> ExecResult | None:
         if spec.runtime not in self.supported_runtimes:
@@ -207,6 +266,7 @@ class MontyBackend:
 
         deadline = start + spec.limits.wall_timeout_s
         collector = _BoundedOutput(spec.limits.max_stdout_bytes)
+        pool: pydantic_monty.Monty | None = None
         try:
             host_fns = _wrap_sync_host_fns(dict(spec.host_fns), deadline)
             pool = self._get_sync_pool()
@@ -225,8 +285,8 @@ class MontyBackend:
                 duration_ms=(time.monotonic() - start) * 1000,
                 backend=self.name,
             )
-        except (pydantic_monty.MontyCrashedError, pydantic_monty.MontyDisconnectError) as exc:
-            self._reset_sync_pool()
+        except (pydantic_monty.MontyDisconnectError, pydantic_monty.MontyShutdown) as exc:
+            self._reset_sync_pool(pool)
             return ExecResult(
                 ok=False,
                 stdout=collector.stdout,
@@ -274,18 +334,20 @@ class MontyBackend:
 
         deadline = start + spec.limits.wall_timeout_s
         collector = _BoundedOutput(spec.limits.max_stdout_bytes)
+        loop = asyncio.get_running_loop()
+        pool: pydantic_monty.AsyncMonty | None = None
         try:
             host_fns = _wrap_async_host_fns(dict(spec.host_fns), deadline)
+            pool = await self._get_async_pool()
 
             async def _exec() -> Any:
-                async with pydantic_monty.AsyncMonty() as pool:
-                    async with pool.checkout(limits=_monty_limits(spec.limits)) as session:
-                        return await session.feed_run(
-                            spec.code,
-                            inputs=dict(spec.inputs) if spec.inputs else None,
-                            external_lookup=host_fns or None,
-                            print_callback=collector,
-                        )
+                async with pool.checkout(limits=_monty_limits(spec.limits)) as session:
+                    return await session.feed_run(
+                        spec.code,
+                        inputs=dict(spec.inputs) if spec.inputs else None,
+                        external_lookup=host_fns or None,
+                        print_callback=collector,
+                    )
 
             value = await asyncio.wait_for(_exec(), timeout=spec.limits.wall_timeout_s)
             return ExecResult(
@@ -293,6 +355,17 @@ class MontyBackend:
                 value=value,
                 stdout=collector.stdout,
                 stderr=collector.stderr,
+                duration_ms=(time.monotonic() - start) * 1000,
+                backend=self.name,
+            )
+        except (pydantic_monty.MontyDisconnectError, pydantic_monty.MontyShutdown) as exc:
+            await self._reset_async_pool(loop, pool)
+            return ExecResult(
+                ok=False,
+                stdout=collector.stdout,
+                stderr=collector.stderr,
+                error=str(exc),
+                error_kind="backend",
                 duration_ms=(time.monotonic() - start) * 1000,
                 backend=self.name,
             )

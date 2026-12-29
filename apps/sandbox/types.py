@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -38,8 +39,8 @@ class ExecLimits:
     wall_timeout_s: float = 30.0
 
     def __post_init__(self) -> None:
-        if self.max_duration_s <= 0:
-            raise ValueError("max_duration_s must be positive")
+        if not math.isfinite(self.max_duration_s) or self.max_duration_s <= 0:
+            raise ValueError("max_duration_s must be finite and positive")
         if self.max_memory_bytes <= 0:
             raise ValueError("max_memory_bytes must be positive")
         if self.max_suspensions < 0:
@@ -48,10 +49,10 @@ class ExecLimits:
             raise ValueError("max_recursion_depth must be positive")
         if self.max_stdout_bytes < 0:
             raise ValueError("max_stdout_bytes must be >= 0")
-        if self.max_sleep_s < 0:
-            raise ValueError("max_sleep_s must be >= 0")
-        if self.wall_timeout_s <= 0:
-            raise ValueError("wall_timeout_s must be positive")
+        if not math.isfinite(self.max_sleep_s) or self.max_sleep_s < 0:
+            raise ValueError("max_sleep_s must be finite and >= 0")
+        if not math.isfinite(self.wall_timeout_s) or self.wall_timeout_s <= 0:
+            raise ValueError("wall_timeout_s must be finite and positive")
 
 
 @dataclass(frozen=True, slots=True)

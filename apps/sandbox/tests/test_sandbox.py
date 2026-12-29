@@ -148,6 +148,60 @@ class TestMontySecurityAndLimits:
         assert res.ok is False
         assert res.error_kind == "syntax"
 
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"max_duration_s": float("nan")},
+            {"max_duration_s": float("inf")},
+            {"max_sleep_s": float("nan")},
+            {"max_sleep_s": float("inf")},
+            {"wall_timeout_s": float("nan")},
+            {"wall_timeout_s": float("inf")},
+        ],
+    )
+    def test_limits_reject_nan_and_inf(self, kwargs):
+        with pytest.raises(ValueError):
+            ExecLimits(**kwargs)
+
+    def test_wall_timeout_caps_duration_without_host_fns(self):
+        res = eval_code(
+            "while True:\n    pass",
+            limits=ExecLimits(max_duration_s=10.0, wall_timeout_s=0.05),
+        )
+        assert res.ok is False
+        assert res.error_kind == "timeout"
+
+    def test_arun_times_out_slow_async_host_fn(self):
+        async def blocking():
+            await asyncio.sleep(0.2)
+            return 1
+
+        res = asyncio.run(
+            arun(
+                ExecSpec(
+                    code="await blocking()",
+                    host_fns={"blocking": blocking},
+                    limits=ExecLimits(max_duration_s=5.0, wall_timeout_s=0.05),
+                )
+            )
+        )
+        assert res.ok is False
+        assert res.error_kind == "timeout"
+
+    def test_arun_reuses_pool_across_calls_and_closes(self):
+        from apps.sandbox.services import get_backend
+
+        async def _main():
+            backend = get_backend()
+            r1 = await arun(ExecSpec(code="x + 1", inputs={"x": 1}), backend=backend)
+            r2 = await arun(ExecSpec(code="x + 2", inputs={"x": 2}), backend=backend)
+            await backend.aclose()
+            return r1, r2
+
+        r1, r2 = asyncio.run(_main())
+        assert r1.ok and r1.value == 2
+        assert r2.ok and r2.value == 4
+
 
 class TestFacadeAndCoupling:
     def test_unsupported_runtime_fails_closed(self):
