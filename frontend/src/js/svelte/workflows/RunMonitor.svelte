@@ -1,7 +1,7 @@
 <script>
   import { untrack } from "svelte";
   import WorkflowCanvas from "./WorkflowCanvas.svelte";
-  import { graphToFlow, readCookie, statusBadgeVariant } from "../../workflows/graph.js";
+  import { graphToFlow, notify, readCookie, statusBadgeVariant } from "../../workflows/graph.js";
 
   let { run: initialRun, can_manage = false, urls = {} } = $props();
 
@@ -107,6 +107,7 @@
         return;
       }
       run = data;
+      notify(approved ? "Step approved" : "Step rejected", "success");
       setTimeout(refresh, 400);
     } catch (err) {
       errorMsg = String(err);
@@ -136,6 +137,7 @@
         return;
       }
       run = data;
+      notify("Run cancelled", "info");
     } catch (err) {
       errorMsg = String(err);
     } finally {

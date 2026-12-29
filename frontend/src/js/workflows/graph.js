@@ -15,6 +15,17 @@ export function readCookie(cookieName) {
   return match ? decodeURIComponent(match.split("=").slice(1).join("=")) : "";
 }
 
+/**
+ * Dispatch a Basecoat toast with static client-authored strings only (never server/LLM data).
+ */
+export function notify(title, category = "info") {
+  document.dispatchEvent(
+    new CustomEvent("basecoat:toast", {
+      detail: { config: { category, title } },
+    }),
+  );
+}
+
 export function nextStepKey(kind, nodes) {
   let prefix = String(kind || "step")
     .toLowerCase()

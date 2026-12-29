@@ -6,6 +6,7 @@
     flowToGraph,
     graphToFlow,
     nextStepKey,
+    notify,
     readCookie,
     renameStepKey,
     validAncestors,
@@ -472,10 +473,10 @@
         if (data.suggested_name && !name) name = data.suggested_name;
         if (data.suggested_description && !description) description = data.suggested_description;
         applyGraph(data.graph, { resetPositions: true });
-        statusMsg = "Updated workflow draft from AI Creator (Undo available).";
+        notify("Updated workflow draft", "success");
       } else {
         showChat = true;
-        statusMsg = "AI Creator replied in chat (no graph changes).";
+        notify("AI Creator replied in chat", "info");
       }
     } catch (err) {
       errorMsg = String(err);
@@ -521,7 +522,7 @@
       slug = data.slug;
       version = data.version;
       dirty = false;
-      statusMsg = `Saved ${data.name} (v${data.version}).`;
+      notify("Workflow saved", "success");
       return data;
     } catch (err) {
       errorMsg = String(err);
