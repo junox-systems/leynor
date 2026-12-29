@@ -1,0 +1,88 @@
+{% extends "base_app.html" %}
+
+{% block title %}Workflows — {{ app_name }}{% endblock %}
+{% block page_title %}Workflows{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    <header class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Workflows</h2>
+            <p class="text-muted-foreground mt-1 text-sm">
+                Saved DAGs built from reusable Blocks and Monty sandbox steps.
+            </p>
+        </div>
+        {% if can_manage %}
+            <c-btn href="{% url 'workflow_new' %}">New workflow</c-btn>
+        {% endif %}
+    </header>
+
+    <section class="space-y-3" aria-labelledby="wf-list-title">
+        <h3 id="wf-list-title" class="text-sm font-semibold">Saved Workflows</h3>
+        {% if workflows %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for wf in workflows %}
+                    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-sm font-medium">{{ wf.name }}</span>
+                                <c-badge variant="outline">v{{ wf.version }}</c-badge>
+                                <span class="text-muted-foreground text-xs">{{ wf.slug }}</span>
+                            </div>
+                            {% if wf.description %}
+                                <p class="text-muted-foreground text-sm">{{ wf.description }}</p>
+                            {% endif %}
+                        </div>
+                        <div class="ml-auto flex flex-wrap items-center gap-2">
+                            {% if can_manage %}
+                                <c-form action="{% url 'workflow_run_start' wf.slug %}" class="flex items-center gap-2">
+                                    <input
+                                        type="text"
+                                        name="inputs_json"
+                                        placeholder='{"x": 1}'
+                                        aria-label="Run inputs JSON"
+                                        class="input h-8 w-36 text-xs"
+                                    />
+                                    <c-btn type="submit" size="sm">Run</c-btn>
+                                </c-form>
+                                <c-btn href="{% url 'workflow_edit' wf.slug %}" variant="outline" size="sm">Edit</c-btn>
+                            {% endif %}
+                            {% if can_delete %}
+                                <c-form action="{% url 'workflow_delete' wf.slug %}">
+                                    <c-btn type="submit" variant="ghost" size="sm">Delete</c-btn>
+                                </c-form>
+                            {% endif %}
+                        </div>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No saved workflows yet.</p>
+        {% endif %}
+    </section>
+
+    <section class="space-y-3" aria-labelledby="wf-runs-title">
+        <h3 id="wf-runs-title" class="text-sm font-semibold">Recent Runs</h3>
+        {% if runs %}
+            <ul class="divide-border divide-y rounded-lg border">
+                {% for r in runs %}
+                    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="{% url 'workflow_run_detail' r.id %}" class="text-sm font-medium underline-offset-4 hover:underline">
+                                {{ r.title|default:r.definition_key }}
+                            </a>
+                            <c-badge variant="outline">{{ r.status }}</c-badge>
+                            <span class="text-muted-foreground text-xs">
+                                {{ r.progress.done }}/{{ r.progress.total }} steps · v{{ r.workflow_version }}
+                            </span>
+                        </div>
+                        <c-btn href="{% url 'workflow_run_detail' r.id %}" variant="outline" size="sm">Inspect</c-btn>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-muted-foreground text-sm">No workflow runs yet.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

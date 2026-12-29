@@ -34,6 +34,7 @@ urlpatterns = [
     path("brands/", include("apps.brands.urls")),
     path("campaigns/", include("apps.campaigns.urls")),
     path("context/", include("apps.context_library.urls")),
+    path("workflows/", include("apps.workflows.urls")),
     path("intelligence/", include("apps.intelligence.urls")),
     path("creation/", include("apps.creation.urls")),
     path("distribution/", include("apps.distribution.urls")),
