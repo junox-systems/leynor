@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -77,5 +78,5 @@ def generate_workflow_draft(
         return draft
 
     prompt = _build_prompt(messages, current_graph)
-    result = agent.run_sync(prompt)
+    result = asyncio.run(agent.run(prompt))
     return result.output

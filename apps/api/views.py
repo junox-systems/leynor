@@ -1,6 +1,7 @@
 # apps/api/views.py
 
 from http import HTTPStatus
+import logging
 
 import msgspec
 
@@ -81,6 +82,8 @@ from .schemas.workflows import (
     WorkflowSlugPathParams,
     WorkflowStepPathParams,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class UserListController(Controller[MsgspecSerializer]):
@@ -705,9 +708,15 @@ class WorkflowChatController(Controller[MsgspecSerializer]):
                 msgs,
                 current_graph=parsed_body.current_graph,
             )
-        except Exception as exc:
+        except DjangoValidationError as exc:
             raise APIError(
                 self.format_error(str(exc)),
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            )
+        except Exception:
+            logger.exception("Workflow AI chat generation failed")
+            raise APIError(
+                self.format_error("Could not generate workflow draft."),
                 status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             )
         return self.to_response(

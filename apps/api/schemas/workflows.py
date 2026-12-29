@@ -1,7 +1,7 @@
 # apps/api/schemas/workflows.py
 
 import uuid
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import msgspec
 
@@ -29,9 +29,9 @@ class BlockSchema(msgspec.Struct):
 
 
 class WorkflowSaveBody(msgspec.Struct):
-    name: str
+    name: Annotated[str, msgspec.Meta(min_length=1, max_length=120)]
     graph: dict[str, Any]
-    slug: str = ""
+    slug: Annotated[str, msgspec.Meta(max_length=120)] = ""
     description: str = ""
     is_active: bool = True
 
@@ -49,12 +49,12 @@ class WorkflowSchema(msgspec.Struct):
 
 
 class WorkflowChatMessage(msgspec.Struct):
-    role: str
-    content: str
+    role: Literal["user", "assistant"]
+    content: Annotated[str, msgspec.Meta(min_length=1, max_length=4000)]
 
 
 class WorkflowChatBody(msgspec.Struct):
-    messages: list[WorkflowChatMessage]
+    messages: Annotated[list[WorkflowChatMessage], msgspec.Meta(min_length=1, max_length=24)]
     current_graph: dict[str, Any] | None = None
 
 
@@ -67,8 +67,8 @@ class WorkflowChatResponseSchema(msgspec.Struct):
 
 class WorkflowRunStartBody(msgspec.Struct):
     inputs: dict[str, Any] = msgspec.field(default_factory=dict)
-    title: str = ""
-    idempotency_key: str = ""
+    title: Annotated[str, msgspec.Meta(max_length=160)] = ""
+    idempotency_key: Annotated[str, msgspec.Meta(max_length=160)] = ""
 
 
 class StepResumeBody(msgspec.Struct):

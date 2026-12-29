@@ -49,19 +49,27 @@ class TestMontyExecution:
         assert seen == [6]
 
     def test_async_arun_supports_async_host_fns(self):
+        from apps.sandbox.services import get_backend
+
         async def fetch_score(item: str) -> int:
             await asyncio.sleep(0.005)
             return len(item) * 10
 
-        res = asyncio.run(
-            arun(
-                ExecSpec(
-                    code="await fetch_score(name)",
-                    inputs={"name": "hook"},
-                    host_fns={"fetch_score": fetch_score},
+        async def _run():
+            backend = get_backend()
+            try:
+                return await arun(
+                    ExecSpec(
+                        code="await fetch_score(name)",
+                        inputs={"name": "hook"},
+                        host_fns={"fetch_score": fetch_score},
+                    ),
+                    backend=backend,
                 )
-            )
-        )
+            finally:
+                await backend.aclose()
+
+        res = asyncio.run(_run())
         assert res.ok is True
         assert res.value == 40
 
@@ -172,19 +180,27 @@ class TestMontySecurityAndLimits:
         assert res.error_kind == "timeout"
 
     def test_arun_times_out_slow_async_host_fn(self):
+        from apps.sandbox.services import get_backend
+
         async def blocking():
             await asyncio.sleep(0.2)
             return 1
 
-        res = asyncio.run(
-            arun(
-                ExecSpec(
-                    code="await blocking()",
-                    host_fns={"blocking": blocking},
-                    limits=ExecLimits(max_duration_s=5.0, wall_timeout_s=0.05),
+        async def _run():
+            backend = get_backend()
+            try:
+                return await arun(
+                    ExecSpec(
+                        code="await blocking()",
+                        host_fns={"blocking": blocking},
+                        limits=ExecLimits(max_duration_s=5.0, wall_timeout_s=0.05),
+                    ),
+                    backend=backend,
                 )
-            )
-        )
+            finally:
+                await backend.aclose()
+
+        res = asyncio.run(_run())
         assert res.ok is False
         assert res.error_kind == "timeout"
 

@@ -174,6 +174,7 @@ class AppNavTests(TestCase):
             [
                 "Dashboard",
                 "Context Library",
+                "Workflows",
                 "Intelligence",
                 "Projects",
                 "Campaigns",

@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -111,18 +111,28 @@ def start_run(
         raise ValidationError({"workflow": "Provide either workflow or graph."})
 
     parsed = validate_graph(raw_graph)
-    run = WorkflowRun.objects.create(
-        organization=organization,
-        workflow=workflow,
-        workflow_version=wf_version,
-        created_by=created_by,
-        definition_key=def_key,
-        title=run_title,
-        status=WorkflowRun.Status.PENDING,
-        graph_json=parsed.model_dump(),
-        input_json=inputs or {},
-        idempotency_key=idempotency_key,
-    )
+    try:
+        with transaction.atomic():
+            run = WorkflowRun.objects.create(
+                organization=organization,
+                workflow=workflow,
+                workflow_version=wf_version,
+                created_by=created_by,
+                definition_key=def_key,
+                title=run_title,
+                status=WorkflowRun.Status.PENDING,
+                graph_json=parsed.model_dump(),
+                input_json=inputs or {},
+                idempotency_key=idempotency_key,
+            )
+    except IntegrityError:
+        if idempotency_key:
+            existing = WorkflowRun.objects.filter(
+                organization=organization, idempotency_key=idempotency_key
+            ).first()
+            if existing is not None:
+                return existing
+        raise
     StepRun.objects.bulk_create(
         [
             StepRun(
@@ -271,8 +281,11 @@ def chat_draft_workflow(
     current_graph: dict[str, Any] | None = None,
     model: Any = None,
 ) -> WorkflowDraft:
+    validated_graph = (
+        validate_graph(current_graph).model_dump() if current_graph is not None else None
+    )
     return creator.generate_workflow_draft(
         messages,
-        current_graph=current_graph,
+        current_graph=validated_graph,
         model=model,
     )
