@@ -57,6 +57,55 @@
     </c-card>
   {% endif %}
 
+  {% if can_manage_keys %}
+    <c-card title="API keys" description="Org-scoped Bearer tokens for CLIs and external callers." body_class="space-y-4">
+      {% if new_api_key %}
+        <c-alert>
+          <div class="space-y-1">
+            <p class="font-medium">Copy your new API key for "{{ new_api_key.name }}" now — it will not be shown again.</p>
+            <code class="block break-all rounded bg-muted px-2 py-1 text-xs select-all">{{ new_api_key.token }}</code>
+          </div>
+        </c-alert>
+      {% endif %}
+      <c-form action="{% url 'org_api_key_issue' org.pk %}">
+        <c-fields :form="api_key_form" />
+        <c-btn type="submit">Issue API key</c-btn>
+      </c-form>
+      {% if api_keys %}
+        <ul class="divide-y border-t">
+          {% for row in api_keys %}{% with k=row.k %}
+            <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div class="space-y-0.5 text-sm">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-medium">{{ k.name }}</span>
+                  <code class="text-muted-foreground text-xs">{{ k.prefix }}…</code>
+                  <c-badge variant="secondary">{{ k.role.name|capfirst }}</c-badge>
+                  {% if k.revoked_at %}
+                    <c-badge variant="destructive">Revoked</c-badge>
+                  {% endif %}
+                </div>
+                <p class="text-muted-foreground text-xs">
+                  {% if k.last_used_at %}Last used {{ k.last_used_at|date:"Y-m-d H:i" }}{% else %}Never used{% endif %}
+                </p>
+              </div>
+              {% if row.revokable %}
+                <c-btn type="button" variant="outline" size="sm" onclick="document.getElementById('revoke-key-{{ k.pk }}').showModal()">Revoke</c-btn>
+                <c-dialog id="revoke-key-{{ k.pk }}" title="Revoke API key?" description="Immediately disable '{{ k.name }}' ({{ k.prefix }}…)? Callers using this token will receive 401.">
+                  <c-slot name="actions">
+                    <c-btn type="button" variant="outline" onclick="this.closest('dialog').close()">Cancel</c-btn>
+                    <c-form action="{% url 'org_api_key_revoke' org.pk k.pk %}">
+                      <c-btn type="submit" variant="destructive">Revoke key</c-btn>
+                    </c-form>
+                  </c-slot>
+                </c-dialog>
+              {% endif %}
+            </li>
+          {% endwith %}{% endfor %}
+        </ul>
+      {% endif %}
+    </c-card>
+  {% endif %}
+
   {% if can_delete %}
     <c-card title="Delete organization" description="Removes the organization, its memberships and pending invitations. You'll be asked to confirm it's you.">
       <c-form action="{% url 'org_delete' org.pk %}">

@@ -22,5 +22,15 @@ urlpatterns = [
         views.invitation_revoke,
         name="invitation_revoke",
     ),
+    path(
+        "<uuid:pk>/api-keys/",
+        views.api_key_issue,
+        name="org_api_key_issue",
+    ),
+    path(
+        "<uuid:pk>/api-keys/<uuid:key_pk>/revoke/",
+        views.api_key_revoke,
+        name="org_api_key_revoke",
+    ),
     path("invite/<str:token>/", views.invitation_accept, name="invitation_accept"),
 ]

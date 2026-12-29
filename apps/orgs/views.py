@@ -11,8 +11,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 from django_q.tasks import async_task
 
 from . import rbac
-from .forms import InviteForm, OrganizationForm
-from .models import MEMBER, Invitation, Membership, Organization, Role
+from .forms import ApiKeyForm, InviteForm, OrganizationForm
+from .models import MEMBER, Invitation, Membership, OrgApiKey, Organization, Role
 
 
 def _membership(request, pk):
@@ -92,6 +92,20 @@ def org_detail(request, pk):
                 return redirect("org_detail", pk=pk)
     memberships = list(org.memberships.select_related("user").prefetch_related("roles"))
     manageable = rbac.manageable_members(request, memberships)
+    can_manage_keys = rbac.check_access(request, "orgs.manage_members", org)
+    assignable_roles = rbac.administrable_roles(request)
+    new_api_key = request.session.pop("new_api_key", None)
+    if new_api_key and new_api_key.get("org_id") != str(org.pk):
+        new_api_key = None
+    admin_role_ids = {r.pk for r in assignable_roles}
+    api_keys = (
+        [
+            {"k": k, "revokable": k.revoked_at is None and k.role_id in admin_role_ids}
+            for k in org.api_keys.select_related("role", "created_by")
+        ]
+        if can_manage_keys
+        else []
+    )
     return render(
         request,
         "orgs/detail.html",
@@ -101,9 +115,13 @@ def org_detail(request, pk):
             "members": [
                 {"m": m, "manageable": m.pk in manageable} for m in memberships
             ],
-            "assignable_roles": rbac.administrable_roles(request),
+            "assignable_roles": assignable_roles,
             "invitations": org.invitations.all() if can_invite else [],
             "can_invite": can_invite,
+            "can_manage_keys": can_manage_keys,
+            "api_key_form": ApiKeyForm(roles=assignable_roles) if can_manage_keys else None,
+            "api_keys": api_keys,
+            "new_api_key": new_api_key,
             "can_delete": rbac.check_access(request, "orgs.delete_organization", org),
             "form": form,
         },
@@ -215,6 +233,45 @@ def invitation_accept(request, token):
         {"invitation": invitation, "email_matches": email_matches},
         status=200 if email_matches else 403,
     )
+
+
+@login_required
+@require_POST
+def api_key_issue(request, pk):
+    membership = _require(request, pk, "orgs.manage_members")
+    org = membership.organization
+    roles = rbac.administrable_roles(request)
+    form = ApiKeyForm(request.POST, roles=roles)
+    if not form.is_valid():
+        messages.error(request, "Provide a valid key name and role.")
+        return redirect("org_detail", pk=pk)
+    role = form.cleaned_data["role"]
+    if not rbac.can_administer_role(request, role):
+        raise PermissionDenied
+    key, raw = OrgApiKey.issue(
+        organization=org,
+        role=role,
+        name=form.cleaned_data["name"],
+        created_by=request.user,
+    )
+    request.session["new_api_key"] = {
+        "org_id": str(org.pk),
+        "name": key.name,
+        "token": raw,
+    }
+    return redirect("org_detail", pk=pk)
+
+
+@login_required
+@require_POST
+def api_key_revoke(request, pk, key_pk):
+    _require(request, pk, "orgs.manage_members")
+    key = get_object_or_404(OrgApiKey.objects.select_related("role"), pk=key_pk, organization_id=pk)
+    if not rbac.can_administer_role(request, key.role):
+        raise PermissionDenied
+    key.revoke()
+    messages.success(request, f"Revoked API key '{key.name}'.")
+    return redirect("org_detail", pk=pk)
 
 
 @login_required
