@@ -52,11 +52,15 @@ css=$(docker exec "$P-web" curl -sS -H "Host: localhost" http://127.0.0.1:8000/a
   | grep -o '/static/[^"]*\.css' | head -1 || true)
 [ -n "$css" ] || fail "no stylesheet linked from /accounts/login/"
 
-for path in /accounts/login/ /docs/openapi.json "$css"; do
+for path in /accounts/login/ "$css"; do
   code=$(get "$path")
   echo "$code $path"
   [ "$code" = 200 ] || fail "$path returned $code"
 done
+
+code=$(get /docs/openapi.json)
+echo "$code /docs/openapi.json"
+[ "$code" = 302 ] || fail "/docs/openapi.json returned $code, expected staff login redirect"
 
 for _ in $(seq 30); do docker logs "$P-q" 2>&1 | grep -q "Q Cluster .* running" && break; sleep 2; done
 docker logs "$P-q" 2>&1 | grep -q "Q Cluster .* running" || fail "qcluster did not start"
