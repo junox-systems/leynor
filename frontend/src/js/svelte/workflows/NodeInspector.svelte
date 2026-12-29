@@ -312,8 +312,12 @@
         min="1"
         max="10"
         value={node.max_attempts ?? 3}
-        oninput={(e) =>
-          updateField({ max_attempts: Math.max(1, Math.min(10, parseInt(e.currentTarget.value || "3", 10))) })}
+        oninput={(e) => {
+          const parsed = Number.parseInt(e.currentTarget.value, 10);
+          if (Number.isFinite(parsed)) {
+            updateField({ max_attempts: Math.max(1, Math.min(10, parsed)) });
+          }
+        }}
       />
     </div>
     <div class="field">
@@ -325,8 +329,12 @@
         min="5"
         max="1800"
         value={node.timeout_s ?? 120}
-        oninput={(e) =>
-          updateField({ timeout_s: Math.max(5, Math.min(1800, parseInt(e.currentTarget.value || "120", 10))) })}
+        oninput={(e) => {
+          const parsed = Number.parseInt(e.currentTarget.value, 10);
+          if (Number.isFinite(parsed)) {
+            updateField({ timeout_s: Math.max(5, Math.min(1800, parsed)) });
+          }
+        }}
       />
     </div>
   </div>

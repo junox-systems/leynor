@@ -54,9 +54,10 @@
   });
 
   async function refresh() {
+    if (actionBusy) return;
     try {
       const resp = await fetch(urls.poll, { credentials: "same-origin" });
-      if (resp.ok) {
+      if (resp.ok && !actionBusy) {
         run = await resp.json();
       }
     } catch {

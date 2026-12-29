@@ -8,6 +8,7 @@
     nextStepKey,
     readCookie,
     renameStepKey,
+    validAncestors,
     validateGraphLocal,
   } from "../../workflows/graph.js";
 
@@ -194,6 +195,14 @@
     const targetNode = (graph.nodes ?? []).find((n) => n.step_key === connection.target);
     if (!targetNode) return;
     if ((targetNode.depends_on ?? []).includes(connection.source)) return;
+    const allowed = validAncestors(connection.target, graph).some(
+      (a) => a.step_key === connection.source,
+    );
+    if (!allowed) {
+      errorMsg = `Cannot connect ${connection.source} -> ${connection.target}: would create a cycle.`;
+      return;
+    }
+    errorMsg = "";
     updateNode(connection.target, {
       depends_on: [...(targetNode.depends_on ?? []), connection.source],
     });
@@ -222,8 +231,12 @@
     graphText = text;
     try {
       const parsed = JSON.parse(text);
-      if (!parsed || !Array.isArray(parsed.nodes)) {
-        jsonError = "JSON must contain a nodes array.";
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Array.isArray(parsed.nodes)) {
+        jsonError = "JSON must be an object with a nodes array.";
+        return;
+      }
+      if (parsed.nodes.some((n) => !n || typeof n !== "object" || typeof n.step_key !== "string" || !n.step_key)) {
+        jsonError = "Every node must be an object with a non-empty step_key.";
         return;
       }
       jsonError = "";
@@ -347,6 +360,10 @@
         if (!saved) return;
         activeSlug = saved.slug;
       }
+      if (!urls.run_start_template || !urls.run_detail_template) {
+        errorMsg = "Run endpoints are not configured.";
+        return;
+      }
       const runUrl = urls.run_start_template.replace("__SLUG__", encodeURIComponent(activeSlug));
       const resp = await fetch(runUrl, {
         method: "POST",
@@ -360,6 +377,10 @@
       const data = await resp.json();
       if (!resp.ok) {
         errorMsg = data?.detail?.[0]?.msg ?? data?.error ?? "Could not start run.";
+        return;
+      }
+      if (typeof data.id !== "string" || !/^[0-9a-f-]{36}$/i.test(data.id)) {
+        errorMsg = "Unexpected run ID returned from server.";
         return;
       }
       const detailUrl = urls.run_detail_template.replace(
