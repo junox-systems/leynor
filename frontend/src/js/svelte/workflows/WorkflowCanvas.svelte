@@ -31,6 +31,7 @@
       bind:nodes
       bind:edges
       {nodeTypes}
+      proOptions={{ hideAttribution: true }}
       fitView
       panOnDrag={true}
       zoomOnPinch={true}
