@@ -15,7 +15,11 @@ class SourcePathParams(msgspec.Struct):
 
 
 class LibraryQueryParams(msgspec.Struct):
-    role: str = ""
+    tag: str = ""
+
+
+class SourceQueryParams(msgspec.Struct):
+    tag: str = ""
 
 
 class ChunkQueryParams(msgspec.Struct):
@@ -26,7 +30,7 @@ class ChunkQueryParams(msgspec.Struct):
 class LibrarySchema(msgspec.Struct):
     id: uuid.UUID
     name: str
-    role: str
+    tags: list[str]
     description: str
     brand_id: uuid.UUID | None
     campaign_id: uuid.UUID | None
@@ -38,7 +42,7 @@ class LibrarySchema(msgspec.Struct):
 
 class LibraryCreateBody(msgspec.Struct):
     name: str
-    role: str = "content"
+    tags: list[str] = msgspec.field(default_factory=list)
     brand_id: uuid.UUID | None = None
     campaign_id: uuid.UUID | None = None
     description: str = ""
@@ -48,6 +52,7 @@ class SourceSchema(msgspec.Struct):
     id: uuid.UUID
     library_id: uuid.UUID
     title: str
+    tags: list[str]
     status: str
     chunk_count: int
     attempts: int
@@ -59,6 +64,7 @@ class SourceSchema(msgspec.Struct):
 class TextSourceCreateBody(msgspec.Struct):
     title: str
     body: str
+    tags: list[str] = msgspec.field(default_factory=list)
 
 
 class ChunkSchema(msgspec.Struct):
@@ -82,6 +88,7 @@ class RetrieveBody(msgspec.Struct):
     query: str
     brand_id: uuid.UUID | None = None
     campaign_id: uuid.UUID | None = None
+    tags: list[str] = msgspec.field(default_factory=list)
     limit: int = 18
     max_chars: int = 16000
     expand_neighbors: bool = True
@@ -89,8 +96,7 @@ class RetrieveBody(msgspec.Struct):
 
 
 class RetrieveResultSchema(msgspec.Struct):
-    synthesizer: list[ChunkSchema]
-    content: list[ChunkSchema]
+    chunks: list[ChunkSchema]
     total_chars: int
     prompt_blocks: str
 

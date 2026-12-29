@@ -11,9 +11,9 @@ from apps.context_library.ingest import ingest_source
 from apps.context_library.models import (
     ContextChunk,
     ContextLibrary,
-    ContextRole,
     ContextSource,
     SourceStatus,
+    normalize_tags,
 )
 from apps.context_library.services import ContextPack, select_for_pack
 from apps.context_library.tasks import ingest_source_task, reap_stuck_sources
@@ -48,7 +48,6 @@ def test_context_library_cross_org_rejected(ctx_env):
     lib = ContextLibrary(
         organization=ctx_env["org"],
         name="Bad",
-        role=ContextRole.SYNTHESIZER,
         brand=ctx_env["other_brand"],
     )
     with pytest.raises(ValidationError):
@@ -60,12 +59,13 @@ def test_xberg_ingest_creates_chunks_and_topics(ctx_env):
     lib = ContextLibrary.objects.create(
         organization=ctx_env["org"],
         name="Copywriting Playbook",
-        role=ContextRole.SYNTHESIZER,
+        tags=["voice", "hooks"],
         brand=ctx_env["brand"],
     )
     src = ContextSource.objects.create(
         library=lib,
         title="Hook Rules",
+        tags=["copywriting"],
         body=(
             "# First Three Seconds\n\n"
             "Open a curiosity loop in the first seven words. Never start with a bare title.\n\n"
@@ -76,6 +76,7 @@ def test_xberg_ingest_creates_chunks_and_topics(ctx_env):
     count = ingest_source(src)
     assert count >= 1
     assert ContextChunk.objects.filter(source=src).count() == count
+    assert src.chunks.first().tags == "copywriting hooks voice"
 
     # File upload via xberg
     file_src = ContextSource.objects.create(
@@ -88,25 +89,22 @@ def test_xberg_ingest_creates_chunks_and_topics(ctx_env):
 
 @pytest.mark.django_db
 def test_context_pack_diversity_and_prompt_blocks(ctx_env):
-    synth_lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Voice", role=ContextRole.SYNTHESIZER
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Playbook", tags=["voice"]
     )
-    content_lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Product", role=ContextRole.CONTENT
-    )
-    s1 = ContextSource.objects.create(library=synth_lib, title="Tone")
-    s2 = ContextSource.objects.create(library=content_lib, title="Specs")
+    s1 = ContextSource.objects.create(library=lib, title="Tone")
+    s2 = ContextSource.objects.create(library=lib, title="Specs")
 
     c1 = ContextChunk.objects.create(
-        organization=ctx_env["org"], library=synth_lib, source=s1, role=ContextRole.SYNTHESIZER,
+        organization=ctx_env["org"], library=lib, source=s1, tags="voice",
         chunk_index=0, heading="Voice", content="Speak directly with concrete numbers.", char_count=37, signal_score=1.5
     )
     c2 = ContextChunk.objects.create(
-        organization=ctx_env["org"], library=synth_lib, source=s1, role=ContextRole.SYNTHESIZER,
+        organization=ctx_env["org"], library=lib, source=s1, tags="voice",
         chunk_index=1, heading="Voice", content="Avoid buzzwords and hollow triads.", char_count=34, signal_score=1.2
     )
     c3 = ContextChunk.objects.create(
-        organization=ctx_env["org"], library=content_lib, source=s2, role=ContextRole.CONTENT,
+        organization=ctx_env["org"], library=lib, source=s2, tags="product",
         chunk_index=0, heading="Specs", content="ParadeDB indexes BM25 inside Postgres.", char_count=38, signal_score=1.4
     )
 
@@ -114,27 +112,31 @@ def test_context_pack_diversity_and_prompt_blocks(ctx_env):
     assert chosen == [c1]
     assert total == 37
 
-    pack = ContextPack(synthesizer=[c1], content=[c3], total_chars=75)
+    pack = ContextPack(chunks=[c1, c3], total_chars=75)
     rendered = pack.as_prompt_blocks()
-    assert "HOW (Synthesizer" in rendered
-    assert "WHAT (Content" in rendered
+    assert "CONTEXT:" in rendered
+    assert "Speak directly with concrete numbers." in rendered
     assert "ParadeDB indexes BM25" in rendered
 
 
 @pytest.mark.django_db
 def test_context_library_views_and_tenancy(client, ctx_env):
+    assert normalize_tags(" Voice, Hooks! , voice, Q4 Launch ") == ["voice", "hooks", "q4-launch"]
     client.force_login(ctx_env["user"])
     res = client.post(
         reverse("context_library_new"),
         {
             "name": "Brand Strategy",
-            "role": ContextRole.SYNTHESIZER,
+            "tags": "voice, strategy",
             "brand": str(ctx_env["brand"].pk),
             "description": "How we position.",
         },
     )
     assert res.status_code == 302
     lib = ContextLibrary.objects.get(name="Brand Strategy")
+    assert lib.tags == ["voice", "strategy"]
+    assert lib in client.get(reverse("context_library") + "?tag=voice").context["libraries"]
+    assert lib not in client.get(reverse("context_library") + "?tag=pricing").context["libraries"]
 
     detail_url = reverse("context_library_detail", args=[lib.pk])
     assert client.get(detail_url).status_code == 200
@@ -189,7 +191,7 @@ def test_context_library_views_and_tenancy(client, ctx_env):
 
     # Cross-org library returns 404
     other_lib = ContextLibrary.objects.create(
-        organization=ctx_env["other_org"], name="Secret", role=ContextRole.CONTENT
+        organization=ctx_env["other_org"], name="Secret"
     )
     assert client.get(reverse("context_library_detail", args=[other_lib.pk])).status_code == 404
 
@@ -197,7 +199,7 @@ def test_context_library_views_and_tenancy(client, ctx_env):
 @pytest.mark.django_db
 def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Faulty", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Faulty"
     )
     src = ContextSource.objects.create(library=lib, title="Bad File", body="hello")
 
@@ -215,7 +217,7 @@ def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
 @pytest.mark.django_db
 def test_rake_keyphrases_and_small_chunks(ctx_env):
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="RAKE Test", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="RAKE Test"
     )
     long_section = " ".join(["Carousel retention hooks drive organic reach."] * 40)
     src = ContextSource.objects.create(
@@ -232,7 +234,7 @@ def test_rake_keyphrases_and_small_chunks(ctx_env):
 @pytest.mark.django_db
 def test_ingest_atomic_claim_and_reap_stuck_sources(ctx_env):
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Queue Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Queue Lib"
     )
     already_running = ContextSource.objects.create(
         library=lib,
@@ -297,7 +299,7 @@ def test_seed_schedules_idempotent():
 def test_source_retry_resets_attempts_and_skips_processing(client, ctx_env, monkeypatch):
     client.force_login(ctx_env["user"])
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Retry Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Retry Lib"
     )
     exhausted = ContextSource.objects.create(
         library=lib,
@@ -339,7 +341,7 @@ def test_source_retry_resets_attempts_and_skips_processing(client, ctx_env, monk
 def test_source_upload_validates_extension_and_empty_file(client, ctx_env):
     client.force_login(ctx_env["user"])
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Upload Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Upload Lib"
     )
     upload_url = reverse("context_source_upload", args=[lib.pk])
 
@@ -373,7 +375,7 @@ def test_context_library_rbac_member_and_admin_denied_mutations(client, ctx_env)
     assign_user(Membership.objects.create(organization=ctx_env["org"], user=admin), admin_role)
 
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Protected Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Protected Lib"
     )
     src = ContextSource.objects.create(
         library=lib, title="Doc", body="Read only.", status=SourceStatus.READY
@@ -420,7 +422,7 @@ def test_source_upload_magic_bytes_and_safe_path(client, ctx_env, monkeypatch):
     monkeypatch.setattr("apps.context_library.services.async_task", lambda *a, **kw: None)
     client.force_login(ctx_env["user"])
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Hardened", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Hardened"
     )
     upload_url = reverse("context_source_upload", args=[lib.pk])
 
@@ -469,7 +471,7 @@ def test_source_upload_magic_bytes_and_safe_path(client, ctx_env, monkeypatch):
 def test_ingest_strips_data_uri_and_source_detail_paginates(client, ctx_env):
     client.force_login(ctx_env["user"])
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Book Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Book Lib"
     )
     src = ContextSource.objects.create(
         library=lib,
@@ -486,7 +488,6 @@ def test_ingest_strips_data_uri_and_source_detail_paginates(client, ctx_env):
                 organization=ctx_env["org"],
                 library=lib,
                 source=src,
-                role=ContextRole.CONTENT,
                 chunk_index=i + 1,
                 heading="Ch",
                 content=f"Chunk {i + 1}",
@@ -507,7 +508,7 @@ def test_ingest_strips_data_uri_and_source_detail_paginates(client, ctx_env):
 @pytest.mark.django_db
 def test_reap_stuck_sources_default_exceeds_q_timeout(ctx_env):
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Reap Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Reap Lib"
     )
     still_running = ContextSource.objects.create(
         library=lib,
@@ -533,7 +534,7 @@ def test_reap_stuck_sources_default_exceeds_q_timeout(ctx_env):
 @pytest.mark.django_db
 def test_ingest_source_stale_worker_guard_preserves_newer_chunks(ctx_env):
     lib = ContextLibrary.objects.create(
-        organization=ctx_env["org"], name="Race Lib", role=ContextRole.CONTENT
+        organization=ctx_env["org"], name="Race Lib"
     )
     t_old = timezone.now() - timedelta(minutes=40)
     t_new = timezone.now()
@@ -548,7 +549,6 @@ def test_ingest_source_stale_worker_guard_preserves_newer_chunks(ctx_env):
         organization=ctx_env["org"],
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Fresh",
         content="Kept chunk",

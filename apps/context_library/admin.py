@@ -5,20 +5,18 @@ from .models import ContextChunk, ContextLibrary, ContextSource, RetrievalLog
 
 @admin.register(ContextLibrary)
 class ContextLibraryAdmin(admin.ModelAdmin):
-    list_display = ("name", "role", "organization", "brand", "campaign", "updated_at")
-    list_filter = ("role",)
+    list_display = ("name", "tags", "organization", "brand", "campaign", "updated_at")
 
 
 @admin.register(ContextSource)
 class ContextSourceAdmin(admin.ModelAdmin):
-    list_display = ("title", "library", "status", "chunk_count", "last_indexed_at", "created_at")
+    list_display = ("title", "library", "tags", "status", "chunk_count", "last_indexed_at", "created_at")
     list_filter = ("status",)
 
 
 @admin.register(ContextChunk)
 class ContextChunkAdmin(admin.ModelAdmin):
-    list_display = ("source", "chunk_index", "role", "char_count", "signal_score")
-    list_filter = ("role",)
+    list_display = ("source", "chunk_index", "tags", "char_count", "signal_score")
 
 
 @admin.register(RetrievalLog)

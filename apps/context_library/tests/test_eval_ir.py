@@ -9,7 +9,6 @@ import pytest
 from apps.context_library.models import (
     ContextChunk,
     ContextLibrary,
-    ContextRole,
     ContextSource,
     RetrievalLog,
 )
@@ -27,25 +26,25 @@ from apps.orgs.models import Organization
 @pytest.mark.django_db
 def test_jaccard_mmr_penalizes_cross_source_duplicates():
     org = Organization.objects.create(name="Eval Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Lib", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Lib")
     s1 = ContextSource.objects.create(library=lib, title="Doc A")
     s2 = ContextSource.objects.create(library=lib, title="Doc B")
     s3 = ContextSource.objects.create(library=lib, title="Doc C")
 
     c1 = ContextChunk.objects.create(
-        organization=org, library=lib, source=s1, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=s1,
         chunk_index=0, content="Carousel retention improves when slide one opens a curiosity loop.",
         char_count=66, signal_score=1.5,
     )
     c1.bm25 = 5.0
     c2_dup = ContextChunk.objects.create(
-        organization=org, library=lib, source=s2, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=s2,
         chunk_index=0, content="Carousel retention improves when slide one opens a curiosity loop!",
         char_count=66, signal_score=1.4,
     )
     c2_dup.bm25 = 4.8
     c3_unique = ContextChunk.objects.create(
-        organization=org, library=lib, source=s3, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=s3,
         chunk_index=0, content="Ending with one saveable checklist drives 3x more bookmark shares.",
         char_count=66, signal_score=1.3,
     )
@@ -60,19 +59,19 @@ def test_jaccard_mmr_penalizes_cross_source_duplicates():
 @pytest.mark.django_db
 def test_neighbor_expansion_attaches_adjacent_chunks():
     org = Organization.objects.create(name="NB Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Lib", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Lib")
     src = ContextSource.objects.create(library=lib, title="Book")
 
     c0 = ContextChunk.objects.create(
-        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=src,
         chunk_index=0, content="Intro paragraph.", char_count=16, signal_score=1.0,
     )
     c1 = ContextChunk.objects.create(
-        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=src,
         chunk_index=1, content="Core claim here.", char_count=16, signal_score=1.5,
     )
     c2 = ContextChunk.objects.create(
-        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=src,
         chunk_index=2, content="Supporting proof.", char_count=17, signal_score=1.0,
     )
 
@@ -84,18 +83,18 @@ def test_neighbor_expansion_attaches_adjacent_chunks():
 @pytest.mark.django_db
 def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
     org = Organization.objects.create(name="Log Org")
-    synth = ContextLibrary.objects.create(organization=org, name="How", role=ContextRole.SYNTHESIZER)
-    content = ContextLibrary.objects.create(organization=org, name="What", role=ContextRole.CONTENT)
+    synth = ContextLibrary.objects.create(organization=org, name="How", tags=["voice"])
+    content = ContextLibrary.objects.create(organization=org, name="What", tags=["facts"])
     s_how = ContextSource.objects.create(library=synth, title="Voice")
     s_what = ContextSource.objects.create(library=content, title="Facts")
 
     for i in range(10):
         ContextChunk.objects.create(
-            organization=org, library=synth, source=s_how, role=ContextRole.SYNTHESIZER,
+            organization=org, library=synth, source=s_how, tags="voice",
             chunk_index=i, content=f"Voice rule {i} about concise hooks.", char_count=34, signal_score=1.2,
         )
         ContextChunk.objects.create(
-            organization=org, library=content, source=s_what, role=ContextRole.CONTENT,
+            organization=org, library=content, source=s_what, tags="facts",
             chunk_index=i,
             content=f"Stat {i}: saves increased {10 + i}%.", char_count=34, signal_score=1.2,
         )
@@ -114,8 +113,7 @@ def test_retrieve_logs_and_prunes_and_respects_limit_18(monkeypatch):
         expand_neighbors=False,
         caller="eval.test",
     )
-    assert len(pack.synthesizer) == 9
-    assert len(pack.content) == 9
+    assert len(pack.chunks) == 18
 
     log = RetrievalLog.objects.get(organization=org, caller="eval.test")
     assert len(log.returned_chunk_ids) == 18
@@ -135,14 +133,13 @@ def test_paradedb_heading_boost_and_stemmer():
 
     org = Organization.objects.create(name="ParadeDB Org")
 
-    lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Playbook")
     src = ContextSource.objects.create(library=lib, title="Retention Guide")
 
     c_body = ContextChunk.objects.create(
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="General Notes",
         content="General notes mentioning distribution briefly.",
@@ -153,7 +150,6 @@ def test_paradedb_heading_boost_and_stemmer():
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=1,
         heading="Carousel Retention Hooks",
         content="Retaining readers on slide two requires an open loop.",
@@ -167,21 +163,20 @@ def test_paradedb_heading_boost_and_stemmer():
         expand_neighbors=False,
         caller="eval.paradedb",
     )
-    assert pack.content
-    assert pack.content[0].pk == c_heading.pk
-    assert c_body.pk != pack.content[0].pk
+    assert pack.chunks
+    assert pack.chunks[0].pk == c_heading.pk
+    assert c_body.pk != pack.chunks[0].pk
 
 
 @pytest.mark.django_db
 def test_rm3_extracts_frequent_corpus_terms():
     org = Organization.objects.create(name="RM3 Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Playbook")
     src = ContextSource.objects.create(library=lib, title="Guide")
     chunk = ContextChunk.objects.create(
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Hook Timing",
         content="Opening loops boost carousel completion rates and bookmark saves.",
@@ -192,7 +187,6 @@ def test_rm3_extracts_frequent_corpus_terms():
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=1,
         heading="Slide Pacing",
         content="Strong carousel structure keeps readers swiping.",
@@ -208,14 +202,13 @@ def test_rm3_extracts_frequent_corpus_terms():
 @pytest.mark.django_db
 def test_rm3_uses_full_chunk_tf_past_12_tokens():
     org = Organization.objects.create(name="RM3 TF Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Playbook", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Playbook")
     src = ContextSource.objects.create(library=lib, title="Guide")
     filler = " ".join(f"filler{i}" for i in range(15))
     chunk = ContextChunk.objects.create(
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Intro",
         content=f"{filler} retention retention retention",
@@ -233,18 +226,17 @@ def test_ir_benchmark_mrr_and_recall():
         pytest.skip("Requires ParadeDB PostgreSQL")
 
     org = Organization.objects.create(name="Bench Org")
-    synth = ContextLibrary.objects.create(organization=org, name="Voice", role=ContextRole.SYNTHESIZER)
-    content = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    synth = ContextLibrary.objects.create(organization=org, name="Voice", tags=["voice"])
+    content = ContextLibrary.objects.create(organization=org, name="Facts", tags=["facts"])
     s_voice = ContextSource.objects.create(library=synth, title="Tone Manual")
     s_prod = ContextSource.objects.create(library=content, title="Product Spec")
     s_noise = ContextSource.objects.create(library=content, title="Misc Notes")
 
-    def add(lib, src, role, idx, heading, text):
+    def add(lib, src, idx, heading, text):
         return ContextChunk.objects.create(
             organization=org,
             library=lib,
             source=src,
-            role=role,
             chunk_index=idx,
             heading=heading,
             content=text,
@@ -253,40 +245,40 @@ def test_ir_benchmark_mrr_and_recall():
         )
 
     c_hook = add(
-        synth, s_voice, ContextRole.SYNTHESIZER, 0,
+        synth, s_voice, 0,
         "Opening Hook Formula",
         "Start slide one with a bold contrarian claim and an unresolved curiosity gap.",
     )
     c_cta = add(
-        synth, s_voice, ContextRole.SYNTHESIZER, 1,
+        synth, s_voice, 1,
         "Closing CTA Rules",
         "End every carousel with one saveable checklist and a single direct action.",
     )
     c_pricing = add(
-        content, s_prod, ContextRole.CONTENT, 0,
+        content, s_prod, 0,
         "Enterprise Pricing Tiers",
         "Annual workspace plans include unlimited seats and dedicated S3 artifact buckets.",
     )
     c_latency = add(
-        content, s_prod, ContextRole.CONTENT, 1,
+        content, s_prod, 1,
         "ParadeDB Search Latency",
         "Partitioned BM25 indexes keep p95 retrieval under 15ms per organization.",
     )
-    add(content, s_noise, ContextRole.CONTENT, 0, "Team Lunch", "Friday pizza order at noon.")
-    add(content, s_noise, ContextRole.CONTENT, 1, "Office WiFi", "Guest network rotates monthly.")
+    add(content, s_noise, 0, "Team Lunch", "Friday pizza order at noon.")
+    add(content, s_noise, 1, "Office WiFi", "Guest network rotates monthly.")
 
     cases = [
-        ("contrarian hook slide", "synthesizer", {c_hook.pk}),
-        ("saveable checklist cta", "synthesizer", {c_cta.pk}),
-        ("enterprise pricing seats", "content", {c_pricing.pk}),
-        ("paradedb bm25 latency", "content", {c_latency.pk}),
+        ("contrarian hook slide", {c_hook.pk}),
+        ("saveable checklist cta", {c_cta.pk}),
+        ("enterprise pricing seats", {c_pricing.pk}),
+        ("paradedb bm25 latency", {c_latency.pk}),
     ]
 
     rr_sum = 0.0
     hits_found = 0
-    for query, role_attr, expected in cases:
+    for query, expected in cases:
         pack = retrieve(query, organization=org, expand_neighbors=False, caller="eval.bench")
-        ranked = [c.pk for c in getattr(pack, role_attr)[:6]]
+        ranked = [c.pk for c in pack.chunks[:6]]
         rank = next((i + 1 for i, pk in enumerate(ranked) if pk in expected), None)
         if rank is not None:
             rr_sum += 1.0 / rank
@@ -299,50 +291,48 @@ def test_ir_benchmark_mrr_and_recall():
 
 
 @pytest.mark.django_db
-def test_both_role_library_serves_synthesizer_and_content():
+def test_tag_filtering_in_retrieve_isolates_matching_chunks():
     if connection.vendor != "postgresql":
         pytest.skip("Requires ParadeDB PostgreSQL")
 
-    org = Organization.objects.create(name="Both Org")
-    both_lib = ContextLibrary.objects.create(
-        organization=org, name="Playbook + Facts", role=ContextRole.BOTH
-    )
-    src = ContextSource.objects.create(library=both_lib, title="Mixed Guide")
+    org = Organization.objects.create(name="Tag Org")
+    lib = ContextLibrary.objects.create(organization=org, name="Unified Lib")
+    src = ContextSource.objects.create(library=lib, title="Mixed Guide")
     c0 = ContextChunk.objects.create(
         organization=org,
-        library=both_lib,
+        library=lib,
         source=src,
-        role=ContextRole.BOTH,
+        tags="voice",
         chunk_index=0,
-        heading="Overview",
+        heading="Voice",
         content="Carousel benchmarks show saves double when slide two teaches a framework.",
         char_count=73,
         signal_score=1.3,
     )
     c1 = ContextChunk.objects.create(
         organization=org,
-        library=both_lib,
+        library=lib,
         source=src,
-        role=ContextRole.BOTH,
+        tags="pricing",
         chunk_index=1,
-        heading="Details",
-        content="Each framework slide uses short sentences and benchmarks.",
+        heading="Pricing",
+        content="Enterprise benchmarks show annual plans double retention.",
         char_count=57,
         signal_score=1.2,
     )
 
-    pack = retrieve(
-        "benchmarks",
-        organization=org,
-        limit=2,
-        expand_neighbors=False,
-        caller="eval.both",
+    all_pack = retrieve("benchmarks", organization=org, expand_neighbors=False, caller="eval.tags")
+    assert {c.pk for c in all_pack.chunks} == {c0.pk, c1.pk}
+
+    voice_pack = retrieve(
+        "benchmarks", organization=org, tags=["voice"], expand_neighbors=False, caller="eval.tags"
     )
-    synth_ids = {c.pk for c in pack.synthesizer}
-    content_ids = {c.pk for c in pack.content}
-    assert len(synth_ids) == 1
-    assert len(content_ids) == 1
-    assert synth_ids | content_ids == {c0.pk, c1.pk}
+    assert [c.pk for c in voice_pack.chunks] == [c0.pk]
+
+    pricing_pack = retrieve(
+        "benchmarks", organization=org, tags=["pricing"], expand_neighbors=False, caller="eval.tags"
+    )
+    assert [c.pk for c in pricing_pack.chunks] == [c1.pk]
 
 
 @pytest.mark.django_db
@@ -351,13 +341,12 @@ def test_rm3_downweight_on_match_all_miss():
         pytest.skip("Requires ParadeDB PostgreSQL")
 
     org = Organization.objects.create(name="RM3 Weight Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")
     c_direct = ContextChunk.objects.create(
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Overview",
         content="Carousel benchmarks show saves double on slide two.",
@@ -368,7 +357,6 @@ def test_rm3_downweight_on_match_all_miss():
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=1,
         heading="Notes",
         content="Carousel formatting uses clean typography.",
@@ -383,20 +371,19 @@ def test_rm3_downweight_on_match_all_miss():
         expand_neighbors=False,
         caller="eval.rm3",
     )
-    assert pack.content
-    assert pack.content[0].pk == c_direct.pk
+    assert pack.chunks
+    assert pack.chunks[0].pk == c_direct.pk
 
 
 @pytest.mark.django_db
 def test_rm3_skips_prf_when_guard_trips(monkeypatch):
     org = Organization.objects.create(name="Guard Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")
     low_hit = ContextChunk.objects.create(
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Weak",
         content="Weak tangential hit.",
@@ -443,18 +430,18 @@ def test_expand_neighbors_respects_exclude_ids_and_logs_null_scores():
         pytest.skip("Requires ParadeDB PostgreSQL")
 
     org = Organization.objects.create(name="Exclude NB Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")
     c0 = ContextChunk.objects.create(
-        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=src,
         chunk_index=0, heading="Setup", content="Excluded intro neighbor.", char_count=24, signal_score=1.0,
     )
     c1 = ContextChunk.objects.create(
-        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=src,
         chunk_index=1, heading="Core", content="Unicorn framework drives saves.", char_count=31, signal_score=1.5,
     )
     c2 = ContextChunk.objects.create(
-        organization=org, library=lib, source=src, role=ContextRole.CONTENT,
+        organization=org, library=lib, source=src,
         chunk_index=2, heading="Proof", content="Included proof neighbor.", char_count=24, signal_score=1.0,
     )
 
@@ -472,7 +459,7 @@ def test_expand_neighbors_respects_exclude_ids_and_logs_null_scores():
         expand_neighbors=True,
         caller="eval.exclude_nb",
     )
-    assert [c.pk for c in pack.content] == [c1.pk, c2.pk]
+    assert [c.pk for c in pack.chunks] == [c1.pk, c2.pk]
     log = RetrievalLog.objects.get(organization=org, caller="eval.exclude_nb")
     assert str(c0.pk) not in log.returned_chunk_ids
     scores_by_id = dict(zip(log.returned_chunk_ids, log.scores, strict=True))
@@ -487,13 +474,12 @@ def test_single_word_heading_match_triggers_rm3_fallback(monkeypatch):
         pytest.skip("Requires ParadeDB PostgreSQL")
 
     org = Organization.objects.create(name="RM3 Heading Org")
-    lib = ContextLibrary.objects.create(organization=org, name="Facts", role=ContextRole.CONTENT)
+    lib = ContextLibrary.objects.create(organization=org, name="Facts")
     src = ContextSource.objects.create(library=lib, title="Guide")
     ContextChunk.objects.create(
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=0,
         heading="Strategy",
         content="Carousel benchmarks drive saves.",
@@ -504,7 +490,6 @@ def test_single_word_heading_match_triggers_rm3_fallback(monkeypatch):
         organization=org,
         library=lib,
         source=src,
-        role=ContextRole.CONTENT,
         chunk_index=1,
         heading="Details",
         content="Carousel benchmarks guide weekly posting cadence.",
@@ -527,4 +512,4 @@ def test_single_word_heading_match_triggers_rm3_fallback(monkeypatch):
         caller="eval.rm3_heading",
     )
     assert called, "Single-word heading hit must not short-circuit Pass 2 RM3"
-    assert c_related.pk in {c.pk for c in pack.content}
+    assert c_related.pk in {c.pk for c in pack.chunks}

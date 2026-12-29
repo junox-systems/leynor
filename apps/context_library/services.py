@@ -11,14 +11,21 @@ from pathlib import Path
 import re
 import zipfile
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 from django_q.tasks import async_task
 from magika import Magika
 from paradedb import Boost, MatchAll, MatchAny, ParadeDB, Phrase, Score
 
-from .models import ContextChunk, ContextLibrary, ContextRole, ContextSource, RetrievalLog, SourceStatus
+from .models import (
+    ContextChunk,
+    ContextLibrary,
+    ContextSource,
+    RetrievalLog,
+    SourceStatus,
+    normalize_tags,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +125,18 @@ def validate_uploaded_file(uploaded) -> None:
         uploaded.seek(0)
 
 
-def list_libraries(organization, *, role: str = ""):
+def _filter_by_tag(qs, tag: str):
+    clean = normalize_tags(tag)
+    if not clean:
+        return qs
+    target = clean[0]
+    if connection.vendor == "postgresql":
+        return qs.filter(tags__contains=[target])
+    ids = [obj.pk for obj in qs if target in (obj.tags or ())]
+    return qs.filter(pk__in=ids)
+
+
+def list_libraries(organization, *, tag: str = ""):
     """Return org-scoped libraries annotated with source_count and chunk_count."""
     qs = (
         ContextLibrary.objects.for_org(organization)
@@ -128,16 +146,19 @@ def list_libraries(organization, *, role: str = ""):
             chunk_count=Coalesce(Sum("sources__chunk_count"), 0),
         )
     )
-    if role in ContextRole.values:
-        qs = qs.filter(role=role)
-    return qs
+    return _filter_by_tag(qs, tag)
+
+
+def list_sources(library: ContextLibrary, *, tag: str = ""):
+    """Return sources in `library`, optionally filtered by a tag."""
+    return _filter_by_tag(library.sources.all(), tag)
 
 
 def create_library(
     organization,
     *,
     name: str,
-    role: str = ContextRole.CONTENT,
+    tags=(),
     brand=None,
     campaign=None,
     description: str = "",
@@ -146,7 +167,7 @@ def create_library(
     lib = ContextLibrary(
         organization=organization,
         name=name,
-        role=role,
+        tags=normalize_tags(tags),
         brand=brand,
         campaign=campaign,
         description=description,
@@ -179,7 +200,7 @@ def delete_library(library: ContextLibrary) -> str:
     return name
 
 
-def add_file_source(library: ContextLibrary, uploaded) -> ContextSource:
+def add_file_source(library: ContextLibrary, uploaded, *, tags=()) -> ContextSource:
     """Validate an uploaded file, create a pending ContextSource, and queue ingestion."""
     validate_uploaded_file(uploaded)
     stem = Path(uploaded.name).stem.replace("-", " ").replace("_", " ").strip()
@@ -187,6 +208,7 @@ def add_file_source(library: ContextLibrary, uploaded) -> ContextSource:
     source = ContextSource.objects.create(
         library=library,
         title=title,
+        tags=normalize_tags(tags),
         file=uploaded,
         status=SourceStatus.PENDING,
     )
@@ -194,7 +216,7 @@ def add_file_source(library: ContextLibrary, uploaded) -> ContextSource:
     return source
 
 
-def add_text_source(library: ContextLibrary, *, title: str, body: str) -> ContextSource:
+def add_text_source(library: ContextLibrary, *, title: str, body: str, tags=()) -> ContextSource:
     """Validate and queue a raw text/markdown ContextSource for ingestion."""
     clean_title = title.strip()[:160]
     clean_body = body.strip()
@@ -205,6 +227,7 @@ def add_text_source(library: ContextLibrary, *, title: str, body: str) -> Contex
     source = ContextSource.objects.create(
         library=library,
         title=clean_title,
+        tags=normalize_tags(tags),
         body=clean_body,
         status=SourceStatus.PENDING,
     )
@@ -246,27 +269,19 @@ def delete_source(source: ContextSource) -> str:
 
 @dataclass
 class ContextPack:
-    """Bounded, diversity-capped prompt bundle of Synthesizer (How) + Content (What)."""
+    """Bounded, diversity-capped prompt bundle of retrieved ContextChunks."""
 
-    synthesizer: list[ContextChunk] = field(default_factory=list)
-    content: list[ContextChunk] = field(default_factory=list)
+    chunks: list[ContextChunk] = field(default_factory=list)
     total_chars: int = 0
 
     def as_prompt_blocks(self) -> str:
-        sections = []
-        if self.synthesizer:
-            lines = ["HOW (Synthesizer — voice, strategy, craft):"]
-            for c in self.synthesizer:
-                prefix = f"[{c.heading}] " if c.heading else ""
-                lines.append(f"- {prefix}{c.content}")
-            sections.append("\n".join(lines))
-        if self.content:
-            lines = ["WHAT (Content — facts, product specs, source material):"]
-            for c in self.content:
-                prefix = f"[{c.heading}] " if c.heading else ""
-                lines.append(f"- {prefix}{c.content}")
-            sections.append("\n".join(lines))
-        return "\n\n".join(sections)
+        if not self.chunks:
+            return ""
+        lines = ["CONTEXT:"]
+        for c in self.chunks:
+            prefix = f"[{c.heading}] " if c.heading else ""
+            lines.append(f"- {prefix}{c.content}")
+        return "\n".join(lines)
 
 
 def _query_terms(query: str) -> list[str]:
@@ -295,12 +310,19 @@ def _scope_queryset(
     *,
     brand=None,
     campaign=None,
-    role=None,
+    tags=None,
     exclude_ids=(),
 ):
     qs = ContextChunk.objects.filter(organization_id=organization.pk)
-    if role:
-        qs = qs.filter(role__in=[role, ContextRole.BOTH])
+    clean_tags = normalize_tags(tags)
+    if clean_tags:
+        if connection.vendor == "postgresql":
+            qs = qs.filter(tags=ParadeDB(MatchAny(" ".join(clean_tags))))
+        else:
+            tag_q = Q()
+            for t in clean_tags:
+                tag_q |= Q(tags__icontains=t)
+            qs = qs.filter(tag_q)
     if brand is not None:
         qs = qs.filter(Q(brand_id=brand.pk) | Q(brand_id__isnull=True))
     else:
@@ -471,6 +493,7 @@ def retrieve(
     organization,
     brand=None,
     campaign=None,
+    tags=None,
     exclude_ids=(),
     max_per_source: int = 3,
     limit: int = 18,
@@ -478,60 +501,32 @@ def retrieve(
     expand_neighbors: bool = True,
     caller: str = "",
 ) -> ContextPack:
-    """Query ParadeDB BM25 and pack Synthesizer (How) + Content (What)."""
+    """Query ParadeDB BM25 in one pass and pack a diversity-capped ContextPack."""
     if organization is None:
         return ContextPack()
     terms = _query_terms(query)
-    per_role_limit = max(1, limit // 2)
-    per_role_chars = max(500, max_chars // 2)
-
-    synth_qs = _scope_queryset(
+    qs = _scope_queryset(
         organization,
         brand=brand,
         campaign=campaign,
-        role=ContextRole.SYNTHESIZER,
+        tags=tags,
         exclude_ids=exclude_ids,
     )
-    synth_hits = _paradedb_candidates(synth_qs, terms, limit=per_role_limit * 3)
-    synth_chosen, synth_chars = select_for_pack(
-        synth_hits,
+    hits = _paradedb_candidates(qs, terms, limit=limit * 3)
+    chosen, total_chars = select_for_pack(
+        hits,
         max_per_source=max_per_source,
-        max_chars=per_role_chars,
-        limit=per_role_limit,
+        max_chars=max_chars,
+        limit=limit,
     )
     if expand_neighbors:
-        synth_chosen, synth_chars = _expand_neighbors(
-            synth_chosen,
-            max_chars=per_role_chars,
-            used_chars=synth_chars,
+        chosen, total_chars = _expand_neighbors(
+            chosen,
+            max_chars=max_chars,
+            used_chars=total_chars,
             exclude_ids=exclude_ids,
         )
 
-    content_exclude = [*exclude_ids, *(c.pk for c in synth_chosen)]
-    content_qs = _scope_queryset(
-        organization,
-        brand=brand,
-        campaign=campaign,
-        role=ContextRole.CONTENT,
-        exclude_ids=content_exclude,
-    )
-    content_hits = _paradedb_candidates(content_qs, terms, limit=per_role_limit * 3)
-    content_chosen, content_chars = select_for_pack(
-        content_hits,
-        max_per_source=max_per_source,
-        max_chars=per_role_chars,
-        limit=per_role_limit,
-    )
-    if expand_neighbors:
-        content_chosen, content_chars = _expand_neighbors(
-            content_chosen,
-            max_chars=per_role_chars,
-            used_chars=content_chars,
-            exclude_ids=content_exclude,
-        )
-
-    total_chars = synth_chars + content_chars
-    all_chosen = synth_chosen + content_chosen
     try:
         RetrievalLog.objects.create(
             organization=organization,
@@ -539,20 +534,16 @@ def retrieve(
             caller=caller[:80],
             brand_id=getattr(brand, "pk", None),
             campaign_id=getattr(campaign, "pk", None),
-            returned_chunk_ids=[str(c.pk) for c in all_chosen],
+            returned_chunk_ids=[str(c.pk) for c in chosen],
             scores=[
                 None
                 if getattr(c, "bm25", None) is None
                 else round(float(c.bm25), 4)
-                for c in all_chosen
+                for c in chosen
             ],
             total_chars=total_chars,
         )
     except Exception:
         logger.warning("Failed to record RetrievalLog", exc_info=True)
 
-    return ContextPack(
-        synthesizer=synth_chosen,
-        content=content_chosen,
-        total_chars=total_chars,
-    )
+    return ContextPack(chunks=chosen, total_chars=total_chars)

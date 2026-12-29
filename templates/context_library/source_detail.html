@@ -14,6 +14,9 @@
                 <c-badge variant="{% if source.status == 'failed' %}destructive{% elif source.status == 'ready' %}secondary{% else %}outline{% endif %}">
                     {{ source.get_status_display }}
                 </c-badge>
+                {% for t in source.tags %}
+                    <c-badge variant="outline">{{ t }}</c-badge>
+                {% endfor %}
             </div>
             <p class="text-muted-foreground text-sm">
                 {{ source.chunk_count }} chunks{% if source.last_indexed_at %} · Indexed {{ source.last_indexed_at|date:"Y-m-d H:i" }}{% endif %}

@@ -1,6 +1,7 @@
 """ContextLibrary: standalone Synthesizer (How) and Content (What) store on ParadeDB."""
 
 from pathlib import Path
+import re
 import uuid
 
 from auditlog.registry import auditlog
@@ -10,6 +11,30 @@ from django.db.backends.ddl_references import Statement
 from paradedb import ParadeDBIndex, ParadeDBManager, Tokenizer
 
 from apps.core.models import BaseModel
+
+MAX_TAGS = 10
+_TAG_CLEAN_RE = re.compile(r"[^a-z0-9-]+")
+
+
+def normalize_tags(raw) -> list[str]:
+    """Normalize comma-separated string or iterable into up to 10 lowercase slug tags."""
+    if not raw:
+        return []
+    parts = raw.split(",") if isinstance(raw, str) else raw
+    seen: list[str] = []
+    for item in parts:
+        slug = _TAG_CLEAN_RE.sub("-", str(item).strip().lower()).strip("-")[:40]
+        if slug and slug not in seen:
+            seen.append(slug)
+            if len(seen) >= MAX_TAGS:
+                break
+    return seen
+
+
+def chunk_tags_str(lib_tags, source_tags) -> str:
+    """Space-joined union of library + source tags for ParadeDB indexing."""
+    merged = sorted(set(lib_tags or ()) | set(source_tags or ()))
+    return " ".join(merged)[:500]
 
 
 def _context_upload_path(instance, filename: str) -> str:
@@ -31,12 +56,6 @@ class PostgresParadeDBIndex(ParadeDBIndex):
         return super().remove_sql(model, schema_editor, **kwargs)
 
 
-class ContextRole(models.TextChoices):
-    SYNTHESIZER = "synthesizer", "Synthesizer (How)"
-    CONTENT = "content", "Content (What)"
-    BOTH = "both", "Both (How & What)"
-
-
 class ContextLibraryQuerySet(models.QuerySet):
     def for_org(self, org):
         if org is None:
@@ -45,15 +64,13 @@ class ContextLibraryQuerySet(models.QuerySet):
 
 
 class ContextLibrary(BaseModel):
-    """Operator-defined collection of Synthesizer (How) or Content (What) sources."""
+    """Operator-defined collection of tagged sources indexed in ParadeDB."""
 
     organization = models.ForeignKey(
         "orgs.Organization", on_delete=models.CASCADE, related_name="context_libraries"
     )
     name = models.CharField(max_length=120)
-    role = models.CharField(
-        max_length=20, choices=ContextRole.choices, default=ContextRole.CONTENT
-    )
+    tags = models.JSONField(default=list, blank=True)
     brand = models.ForeignKey(
         "brands.Brand",
         null=True,
@@ -73,11 +90,11 @@ class ContextLibrary(BaseModel):
     objects = ContextLibraryQuerySet.as_manager()
 
     class Meta(BaseModel.Meta):
-        ordering = ["role", "name"]
+        ordering = ["name"]
         verbose_name_plural = "context libraries"
 
     def __str__(self):
-        return f"{self.name} ({self.get_role_display()})"
+        return self.name
 
     def clean(self):
         if self.brand_id and self.brand.organization_id != self.organization_id:
@@ -103,6 +120,7 @@ class ContextSource(BaseModel):
         ContextLibrary, on_delete=models.CASCADE, related_name="sources"
     )
     title = models.CharField(max_length=160)
+    tags = models.JSONField(default=list, blank=True)
     body = models.TextField(blank=True)
     file = models.FileField(upload_to=_context_upload_path, max_length=255, blank=True)
     status = models.CharField(
@@ -137,7 +155,7 @@ class ContextChunk(BaseModel):
     source = models.ForeignKey(
         ContextSource, on_delete=models.CASCADE, related_name="chunks"
     )
-    role = models.CharField(max_length=20)
+    tags = models.CharField(max_length=500, blank=True)
     brand_id = models.UUIDField(null=True, blank=True)
     campaign_id = models.UUIDField(null=True, blank=True)
     chunk_index = models.PositiveIntegerField()
@@ -166,7 +184,7 @@ class ContextChunk(BaseModel):
                             {"stemmer": "english", "stopwords_language": "english"}
                         )
                     },
-                    "role": {"tokenizer": Tokenizer.literal()},
+                    "tags": {"tokenizer": Tokenizer.unicode_words()},
                     "organization_id": {},
                     "library_id": {},
                     "brand_id": {},

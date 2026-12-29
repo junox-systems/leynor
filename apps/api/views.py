@@ -26,6 +26,7 @@ from apps.context_library.services import (
     delete_library,
     delete_source,
     list_libraries,
+    list_sources,
     retrieve,
     retry_source,
 )
@@ -50,6 +51,7 @@ from .schemas.context_library import (
     RetrieveBody,
     RetrieveResultSchema,
     SourcePathParams,
+    SourceQueryParams,
     SourceSchema,
     StatusSchema,
     TextSourceCreateBody,
@@ -262,7 +264,7 @@ def _library_schema(lib: ContextLibrary) -> LibrarySchema:
     return LibrarySchema(
         id=lib.pk,
         name=lib.name,
-        role=lib.role,
+        tags=list(lib.tags or ()),
         description=lib.description,
         brand_id=lib.brand_id,
         campaign_id=lib.campaign_id,
@@ -278,6 +280,7 @@ def _source_schema(src: ContextSource) -> SourceSchema:
         id=src.pk,
         library_id=src.library_id,
         title=src.title,
+        tags=list(src.tags or ()),
         status=src.status,
         chunk_count=src.chunk_count,
         attempts=src.attempts,
@@ -310,7 +313,7 @@ class ContextLibraryListController(Controller[MsgspecSerializer]):
 
     def get(self, parsed_query: Query[LibraryQueryParams]) -> list[LibrarySchema]:
         org = _require_org_perm(self, "orgs.view_organization")
-        return [_library_schema(lib) for lib in list_libraries(org, role=parsed_query.role)]
+        return [_library_schema(lib) for lib in list_libraries(org, tag=parsed_query.tag)]
 
     def post(self, parsed_body: Body[LibraryCreateBody]) -> LibrarySchema:
         org = _require_org_perm(self, "orgs.change_organization")
@@ -340,7 +343,7 @@ class ContextLibraryListController(Controller[MsgspecSerializer]):
             lib = create_library(
                 org,
                 name=parsed_body.name,
-                role=parsed_body.role,
+                tags=parsed_body.tags,
                 brand=brand,
                 campaign=campaign,
                 description=parsed_body.description,
@@ -381,9 +384,13 @@ class ContextSourceListController(Controller[MsgspecSerializer]):
         ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
     ]
 
-    def get(self, parsed_path: Path[LibraryPathParams]) -> list[SourceSchema]:
+    def get(
+        self,
+        parsed_path: Path[LibraryPathParams],
+        parsed_query: Query[SourceQueryParams],
+    ) -> list[SourceSchema]:
         lib = _get_library(self, parsed_path.library_id)
-        return [_source_schema(s) for s in lib.sources.all()]
+        return [_source_schema(s) for s in list_sources(lib, tag=parsed_query.tag)]
 
     def post(
         self,
@@ -392,7 +399,12 @@ class ContextSourceListController(Controller[MsgspecSerializer]):
     ) -> SourceSchema:
         lib = _get_library(self, parsed_path.library_id, perm="orgs.change_organization")
         try:
-            src = add_text_source(lib, title=parsed_body.title, body=parsed_body.body)
+            src = add_text_source(
+                lib,
+                title=parsed_body.title,
+                body=parsed_body.body,
+                tags=parsed_body.tags,
+            )
         except SourceValidationError as exc:
             raise APIError(self.format_error(str(exc)), status_code=HTTPStatus.BAD_REQUEST)
         return self.to_response(_source_schema(src), status_code=HTTPStatus.CREATED)
@@ -411,7 +423,11 @@ class ContextSourceUploadController(Controller[MsgspecSerializer]):
     def post(self, parsed_path: Path[LibraryPathParams]) -> SourceSchema:
         lib = _get_library(self, parsed_path.library_id, perm="orgs.change_organization")
         try:
-            src = add_file_source(lib, self.request.FILES.get("file"))
+            src = add_file_source(
+                lib,
+                self.request.FILES.get("file"),
+                tags=self.request.POST.get("tags", ""),
+            )
         except SourceValidationError as exc:
             raise APIError(self.format_error(str(exc)), status_code=HTTPStatus.BAD_REQUEST)
         return self.to_response(_source_schema(src), status_code=HTTPStatus.CREATED)
@@ -533,6 +549,7 @@ class ContextRetrieveController(Controller[MsgspecSerializer]):
             organization=org,
             brand=brand,
             campaign=campaign,
+            tags=parsed_body.tags,
             limit=max(1, min(50, parsed_body.limit)),
             max_chars=max(500, min(64000, parsed_body.max_chars)),
             expand_neighbors=parsed_body.expand_neighbors,
@@ -540,8 +557,7 @@ class ContextRetrieveController(Controller[MsgspecSerializer]):
         )
         return self.to_response(
             RetrieveResultSchema(
-                synthesizer=[_chunk_schema(c) for c in pack.synthesizer],
-                content=[_chunk_schema(c) for c in pack.content],
+                chunks=[_chunk_schema(c) for c in pack.chunks],
                 total_chars=pack.total_chars,
                 prompt_blocks=pack.as_prompt_blocks(),
             ),

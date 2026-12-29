@@ -11,7 +11,9 @@
         <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-2xl font-semibold tracking-tight">{{ library.name }}</h2>
-                <c-badge variant="outline">{{ library.get_role_display }}</c-badge>
+                {% for t in library.tags %}
+                    <c-badge variant="outline">{{ t }}</c-badge>
+                {% endfor %}
             </div>
             {% if library.description %}<p class="text-muted-foreground text-sm">{{ library.description }}</p>{% endif %}
         </div>
@@ -21,7 +23,17 @@
     </header>
 
     <section class="space-y-3" aria-labelledby="sources-title">
-        <h3 id="sources-title" class="text-sm font-semibold">Sources ({{ sources|length }})</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="sources-title" class="text-sm font-semibold">Sources ({{ sources|length }})</h3>
+            {% if all_tags %}
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <c-btn href="{% url 'context_library_detail' library.pk %}" variant="{% if not active_tag %}secondary{% else %}ghost{% endif %}" size="sm">All</c-btn>
+                    {% for t in all_tags %}
+                        <c-btn href="?tag={{ t }}" variant="{% if active_tag == t %}secondary{% else %}ghost{% endif %}" size="sm">{{ t }}</c-btn>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
         {% if sources %}
             <ul class="divide-border divide-y rounded-lg border">
                 {% for src in sources %}
@@ -34,6 +46,9 @@
                                 <c-badge variant="{% if src.status == 'failed' %}destructive{% elif src.status == 'ready' %}secondary{% else %}outline{% endif %}">
                                     {{ src.get_status_display }}
                                 </c-badge>
+                                {% for t in src.tags %}
+                                    <c-badge variant="outline">{{ t }}</c-badge>
+                                {% endfor %}
                                 <span class="text-muted-foreground text-xs">· {{ src.chunk_count }} chunks</span>
                             </div>
                             {% if can_manage %}

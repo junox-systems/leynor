@@ -7,7 +7,7 @@
 <div class="space-y-6">
     <c-breadcrumb back="Context Library" back_url="{% url 'context_library' %}" current="New library" />
 
-    <c-card title="New Context Library" description="Choose Synthesizer (How) or Content (What). Brand and campaign scopes are optional.">
+    <c-card title="New Context Library" description="Add optional tags (e.g. voice, hooks, product) and optional brand or campaign scope.">
         <c-form>
             <c-fields :form="form" />
             <c-btn type="submit">Create library</c-btn>

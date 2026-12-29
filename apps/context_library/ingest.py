@@ -12,7 +12,7 @@ import tempfile
 from django.db import transaction
 import xberg
 
-from .models import ContextChunk, ContextSource, SourceStatus
+from .models import ContextChunk, ContextSource, SourceStatus, chunk_tags_str
 
 _DATA_URI_RE = re.compile(
     r"!\[[^\]]*\]\(data:[^)]+\)|data:image/[^\s)\"'>]+",
@@ -118,13 +118,14 @@ def ingest_source(source: ContextSource, *, expected_started_at=None) -> int:
         ):
             return 0
         lib = locked.library
+        merged_tags = chunk_tags_str(lib.tags, locked.tags)
         locked.chunks.all().delete()
         rows = [
             ContextChunk(
                 organization=lib.organization,
                 library=lib,
                 source=locked,
-                role=lib.role,
+                tags=merged_tags,
                 brand_id=lib.brand_id,
                 campaign_id=lib.campaign_id,
                 chunk_index=idx,

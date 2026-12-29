@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from apps.orgs import rbac
 
 from .forms import ContextLibraryForm
-from .models import ContextLibrary, ContextRole, ContextSource
+from .models import ContextLibrary, ContextSource
 from .services import (
     ALLOWED_UPLOAD_EXTENSIONS,
     MAX_UPLOAD_BYTES,
@@ -23,6 +23,7 @@ from .services import (
     delete_library,
     delete_source,
     list_libraries,
+    list_sources,
     retry_source,
 )
 
@@ -60,16 +61,18 @@ def library_index(request):
         )
     _require_perm(request, "orgs.view_organization", org)
 
-    role = request.GET.get("role", "").strip()
-    libraries = list_libraries(org, role=role)
+    tag = request.GET.get("tag", "").strip()
+    all_libs = list_libraries(org)
+    libraries = list_libraries(org, tag=tag) if tag else all_libs
+    all_tags = sorted({t for lib in all_libs for t in (lib.tags or ())})
 
     return render(
         request,
         "context_library/index.html",
         {
             "libraries": libraries,
-            "roles": ContextRole.choices,
-            "active_role": role,
+            "all_tags": all_tags,
+            "active_tag": tag,
             "can_manage": rbac.check_access(request, "orgs.change_organization", org),
         },
     )
@@ -95,12 +98,18 @@ def library_new(request):
 def library_detail(request, pk):
     library = _library(request, pk)
     org = library.organization
+    tag = request.GET.get("tag", "").strip()
+    all_sources = library.sources.all()
+    sources = list_sources(library, tag=tag) if tag else all_sources
+    all_tags = sorted({t for src in all_sources for t in (src.tags or ())})
     return render(
         request,
         "context_library/detail.html",
         {
             "library": library,
-            "sources": library.sources.all(),
+            "sources": sources,
+            "all_tags": all_tags,
+            "active_tag": tag,
             "can_manage": rbac.check_access(request, "orgs.change_organization", org),
             "can_delete": rbac.check_access(request, "orgs.delete_organization", org),
         },
@@ -138,7 +147,9 @@ def source_upload(request, pk):
     if not rbac.check_access(request, "orgs.change_organization", library.organization):
         return JsonResponse({"error": "Permission denied."}, status=403)
     try:
-        source = add_file_source(library, request.FILES.get("file"))
+        source = add_file_source(
+            library, request.FILES.get("file"), tags=request.POST.get("tags", "")
+        )
     except SourceValidationError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     return JsonResponse(

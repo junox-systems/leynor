@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 import pytest
 
-from apps.context_library.models import ContextLibrary, ContextRole, ContextSource, SourceStatus
+from apps.context_library.models import ContextLibrary, ContextSource, SourceStatus
 from apps.orgs.models import ADMIN, MEMBER, OWNER, OrgApiKey, Organization, Role
 from apps.users.models import User
 
@@ -104,33 +104,45 @@ def test_context_api_crud_upload_chunks_and_rbac(client, api_env):
         assert (
             client.post(
                 list_url,
-                data={"name": "Nope", "role": "content"},
+                data={"name": "Nope", "tags": ["content"]},
                 content_type="application/json",
                 **_bearer(token),
             ).status_code
             == 403
         )
 
-    # Owner can create library, add text + file sources, read chunks, delete source.
+    # Owner can create library with tags, add tagged text + file sources, filter by tag, read chunks.
     create_res = client.post(
         list_url,
-        data={"name": "CLI Docs", "role": "content", "description": "API docs"},
+        data={"name": "CLI Docs", "tags": ["Docs", "CLI"], "description": "API docs"},
         content_type="application/json",
         **_bearer(api_env["owner_token"]),
     )
     assert create_res.status_code == 201
+    assert create_res.json()["tags"] == ["docs", "cli"]
     lib_id = create_res.json()["id"]
+
+    assert len(client.get(list_url + "?tag=cli", **_bearer(api_env["member_token"])).json()) == 1
+    assert len(client.get(list_url + "?tag=missing", **_bearer(api_env["member_token"])).json()) == 0
 
     # Text source creation ingests inline in sync test Q_CLUSTER.
     sources_url = reverse("api-context-source-list", args=[lib_id])
     text_res = client.post(
         sources_url,
-        data={"title": "Auth Guide", "body": "# Bearer Auth\n\nSend Authorization Bearer token."},
+        data={
+            "title": "Auth Guide",
+            "body": "# Bearer Auth\n\nSend Authorization Bearer token.",
+            "tags": ["auth"],
+        },
         content_type="application/json",
         **_bearer(api_env["owner_token"]),
     )
     assert text_res.status_code == 201
+    assert text_res.json()["tags"] == ["auth"]
     src_id = text_res.json()["id"]
+
+    assert len(client.get(sources_url + "?tag=auth", **_bearer(api_env["member_token"])).json()) == 1
+    assert len(client.get(sources_url + "?tag=other", **_bearer(api_env["member_token"])).json()) == 0
 
     # Chunks endpoint returns paginated chunks.
     chunks_res = client.get(
@@ -193,28 +205,41 @@ def test_context_api_retrieve_with_bearer_and_session(client, api_env):
 
     lib_res = client.post(
         reverse("api-context-library-list"),
-        data={"name": "Voice", "role": ContextRole.SYNTHESIZER},
+        data={"name": "Playbook", "tags": ["voice"]},
         content_type="application/json",
         **_bearer(api_env["owner_token"]),
     )
     lib_id = lib_res.json()["id"]
     client.post(
         reverse("api-context-source-list", args=[lib_id]),
-        data={"title": "Hooks", "body": "# Hooks\n\nOpen with a contrarian observation."},
+        data={
+            "title": "Hooks",
+            "body": "# Hooks\n\nOpen with a contrarian observation.",
+            "tags": ["hooks"],
+        },
         content_type="application/json",
         **_bearer(api_env["owner_token"]),
     )
 
     res = client.post(
         reverse("api-context-retrieve"),
-        data={"query": "contrarian observation"},
+        data={"query": "contrarian observation", "tags": ["hooks"]},
         content_type="application/json",
         **_bearer(api_env["member_token"]),
     )
     assert res.status_code == 200
     body = res.json()
-    assert len(body["synthesizer"]) >= 1
+    assert len(body["chunks"]) >= 1
     assert "contrarian" in body["prompt_blocks"].lower()
+
+    miss = client.post(
+        reverse("api-context-retrieve"),
+        data={"query": "contrarian observation", "tags": ["nonexistent-tag"]},
+        content_type="application/json",
+        **_bearer(api_env["member_token"]),
+    )
+    assert miss.status_code == 200
+    assert miss.json()["chunks"] == []
 
     # Unknown brand_id returns 422 rather than silently falling back to org-wide.
     bad_brand = client.post(
