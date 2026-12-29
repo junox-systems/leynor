@@ -8,6 +8,7 @@
   let run = $state(untrack(() => initialRun));
   let noteByStep = $state({});
   let actionBusy = $state(false);
+  let stateEpoch = 0;
   let errorMsg = $state("");
   let mobileTab = $state("steps"); // steps | graph
   let showRunIO = $state(false);
@@ -55,10 +56,13 @@
 
   async function refresh() {
     if (actionBusy) return;
+    const epoch = stateEpoch;
     try {
       const resp = await fetch(urls.poll, { credentials: "same-origin" });
-      if (resp.ok && !actionBusy) {
-        run = await resp.json();
+      if (!resp.ok) return;
+      const next = await resp.json();
+      if (epoch === stateEpoch && !actionBusy) {
+        run = next;
       }
     } catch {
       // Keep last known state on transient poll error.
@@ -81,6 +85,7 @@
     }
     errorMsg = "";
     actionBusy = true;
+    stateEpoch += 1;
     try {
       const resp = await fetch(targetUrl, {
         method: "POST",
@@ -112,6 +117,7 @@
     if (!urls.cancel || actionBusy) return;
     errorMsg = "";
     actionBusy = true;
+    stateEpoch += 1;
     try {
       const resp = await fetch(urls.cancel, {
         method: "POST",

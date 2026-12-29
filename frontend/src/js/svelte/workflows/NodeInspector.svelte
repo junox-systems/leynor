@@ -52,12 +52,13 @@
   }
 
   function updateConfig(key, value) {
-    updateField({
-      config: {
-        ...(node.config ?? {}),
-        [key]: value,
-      },
-    });
+    const nextConfig = { ...(node.config ?? {}) };
+    if (value === undefined) {
+      delete nextConfig[key];
+    } else {
+      nextConfig[key] = value;
+    }
+    updateField({ config: nextConfig });
   }
 
   function toggleDependency(depKey) {
@@ -72,8 +73,14 @@
 
   function commitStepKey() {
     const trimmed = draftStepKey.trim();
-    if (!trimmed || trimmed === node.step_key) return;
-    onrename(node.step_key, trimmed);
+    if (!trimmed || trimmed === node.step_key) {
+      draftStepKey = node.step_key;
+      return;
+    }
+    const ok = onrename(node.step_key, trimmed);
+    if (ok === false) {
+      draftStepKey = node.step_key;
+    }
   }
 
   function addBinding(event) {
@@ -206,11 +213,15 @@
               max={prop.maximum ?? undefined}
               value={val ?? prop.default ?? ""}
               oninput={(e) => {
-                const raw = e.currentTarget.value;
-                updateConfig(
-                  key,
-                  raw === "" ? undefined : prop.type === "integer" ? parseInt(raw, 10) : parseFloat(raw),
-                );
+                const raw = e.currentTarget.value.trim();
+                if (raw === "") {
+                  updateConfig(key, undefined);
+                  return;
+                }
+                const parsed = prop.type === "integer" ? Number.parseInt(raw, 10) : Number.parseFloat(raw);
+                if (Number.isFinite(parsed)) {
+                  updateConfig(key, parsed);
+                }
               }}
             />
           </div>

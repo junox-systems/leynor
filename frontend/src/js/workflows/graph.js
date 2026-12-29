@@ -9,11 +9,21 @@ export function readCookie(cookieName) {
 }
 
 export function nextStepKey(kind, nodes) {
-  const prefix = String(kind || "step").replace(/[^a-z0-9_]/g, "_") || "step";
+  let prefix = String(kind || "step")
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "_")
+    .replace(/^[^a-z]+/, "");
+  if (!prefix) prefix = "step";
   const used = new Set((nodes ?? []).map((n) => n.step_key));
   let idx = (nodes?.length ?? 0) + 1;
-  while (used.has(`${prefix}_${idx}`)) idx += 1;
-  return `${prefix}_${idx}`;
+  const maxPrefixLen = Math.max(1, 64 - String(idx).length - 1);
+  let candidate = `${prefix.slice(0, maxPrefixLen)}_${idx}`;
+  while (used.has(candidate)) {
+    idx += 1;
+    const len = Math.max(1, 64 - String(idx).length - 1);
+    candidate = `${prefix.slice(0, len)}_${idx}`;
+  }
+  return candidate;
 }
 
 /**
@@ -133,7 +143,8 @@ export function validAncestors(stepKey, graph) {
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const children = new Map(nodes.map((n) => [n.step_key, []]));
   for (const n of nodes) {
-    for (const dep of n.depends_on ?? []) {
+    const deps = Array.isArray(n.depends_on) ? n.depends_on : [];
+    for (const dep of deps) {
       if (children.has(dep)) children.get(dep).push(n.step_key);
     }
   }
@@ -156,11 +167,13 @@ export function validAncestors(stepKey, graph) {
 export function renameStepKey(graph, oldKey, newKey) {
   const nodes = (graph?.nodes ?? []).map((n) => {
     const nextKey = n.step_key === oldKey ? newKey : n.step_key;
-    const nextDeps = (n.depends_on ?? []).map((d) => (d === oldKey ? newKey : d));
+    const nextDeps = (Array.isArray(n.depends_on) ? n.depends_on : []).map((d) =>
+      d === oldKey ? newKey : d,
+    );
     const nextBindings = {};
     for (const [k, expr] of Object.entries(n.input_bindings ?? {})) {
       const prefix = `steps.${oldKey}.output`;
-      if (expr === prefix || expr.startsWith(`${prefix}.`)) {
+      if (typeof expr === "string" && (expr === prefix || expr.startsWith(`${prefix}.`))) {
         nextBindings[k] = `steps.${newKey}.output${expr.slice(prefix.length)}`;
       } else {
         nextBindings[k] = expr;
@@ -203,7 +216,11 @@ export function validateGraphLocal(graph, blocksByKind = {}) {
     if ((counts.get(n.step_key) ?? 0) > 1) {
       addStepErr(n.step_key, "Duplicate step_key.");
     }
-    for (const dep of n.depends_on ?? []) {
+    const deps = Array.isArray(n.depends_on) ? n.depends_on : [];
+    if (n.depends_on !== undefined && !Array.isArray(n.depends_on)) {
+      addStepErr(n.step_key, "depends_on must be an array.");
+    }
+    for (const dep of deps) {
       if (!keySet.has(dep)) addStepErr(n.step_key, `Unknown dependency: ${dep}`);
       if (dep === n.step_key) addStepErr(n.step_key, "Step cannot depend on itself.");
     }
@@ -233,7 +250,8 @@ export function validateGraphLocal(graph, blocksByKind = {}) {
   const inDegree = new Map(nodes.map((n) => [n.step_key, 0]));
   const adj = new Map(nodes.map((n) => [n.step_key, []]));
   for (const n of nodes) {
-    for (const dep of n.depends_on ?? []) {
+    const deps = Array.isArray(n.depends_on) ? n.depends_on : [];
+    for (const dep of deps) {
       if (keySet.has(dep) && dep !== n.step_key) {
         adj.get(dep).push(n.step_key);
         inDegree.set(n.step_key, (inDegree.get(n.step_key) ?? 0) + 1);

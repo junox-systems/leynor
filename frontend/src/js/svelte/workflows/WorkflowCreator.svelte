@@ -100,13 +100,22 @@
   });
 
   function pushUndo() {
-    undoStack = [...undoStack.slice(-19), structuredClone($state.snapshot(graph))];
+    undoStack = [
+      ...undoStack.slice(-19),
+      {
+        graph: structuredClone($state.snapshot(graph)),
+        selectedStepKey,
+        positions: [...positionCache.entries()],
+      },
+    ];
   }
 
-  function applyGraph(nextGraph, { recordUndo = true, resetPositions = false } = {}) {
+  function applyGraph(nextGraph, { recordUndo = true, resetPositions = false, preserveText = false } = {}) {
     if (recordUndo) pushUndo();
     graph = nextGraph;
-    graphText = JSON.stringify(nextGraph, null, 2);
+    if (!preserveText) {
+      graphText = JSON.stringify(nextGraph, null, 2);
+    }
     jsonError = "";
     dirty = true;
     syncFlowFromGraph(nextGraph, resetPositions);
@@ -116,7 +125,9 @@
     if (!undoStack.length) return;
     const prev = undoStack[undoStack.length - 1];
     undoStack = undoStack.slice(0, -1);
-    applyGraph(prev, { recordUndo: false });
+    positionCache = new Map(prev.positions ?? []);
+    selectedStepKey = prev.selectedStepKey ?? null;
+    applyGraph(prev.graph, { recordUndo: false });
   }
 
   function addBlockNode(block) {
@@ -160,11 +171,11 @@
   function handleRename(oldKey, newKey) {
     if (!/^[a-z][a-z0-9_]{0,63}$/.test(newKey)) {
       errorMsg = "step_key must be lowercase snake_case (a-z, 0-9, _).";
-      return;
+      return false;
     }
     if ((graph.nodes ?? []).some((n) => n.step_key === newKey)) {
       errorMsg = `Step key "${newKey}" already exists.`;
-      return;
+      return false;
     }
     errorMsg = "";
     const pos = positionCache.get(oldKey);
@@ -174,6 +185,7 @@
     }
     applyGraph(renameStepKey(graph, oldKey, newKey));
     if (selectedStepKey === oldKey) selectedStepKey = newKey;
+    return true;
   }
 
   function deleteNode(stepKey) {
@@ -235,12 +247,32 @@
         jsonError = "JSON must be an object with a nodes array.";
         return;
       }
-      if (parsed.nodes.some((n) => !n || typeof n !== "object" || typeof n.step_key !== "string" || !n.step_key)) {
-        jsonError = "Every node must be an object with a non-empty step_key.";
-        return;
+      for (const n of parsed.nodes) {
+        if (!n || typeof n !== "object" || Array.isArray(n) || typeof n.step_key !== "string" || !n.step_key) {
+          jsonError = "Every node must be an object with a non-empty step_key.";
+          return;
+        }
+        if (
+          n.depends_on !== undefined &&
+          (!Array.isArray(n.depends_on) || n.depends_on.some((d) => typeof d !== "string"))
+        ) {
+          jsonError = `Step "${n.step_key}": depends_on must be an array of strings.`;
+          return;
+        }
+        if (n.config !== undefined && (!n.config || typeof n.config !== "object" || Array.isArray(n.config))) {
+          jsonError = `Step "${n.step_key}": config must be an object.`;
+          return;
+        }
+        if (
+          n.input_bindings !== undefined &&
+          (!n.input_bindings || typeof n.input_bindings !== "object" || Array.isArray(n.input_bindings))
+        ) {
+          jsonError = `Step "${n.step_key}": input_bindings must be an object.`;
+          return;
+        }
       }
       jsonError = "";
-      applyGraph(parsed, { resetPositions: true });
+      applyGraph(parsed, { resetPositions: true, preserveText: true });
     } catch (err) {
       jsonError = String(err.message || err);
     }
@@ -313,6 +345,7 @@
           slug,
           description,
           graph,
+          is_active: workflow?.is_active ?? true,
         }),
       });
       const data = await resp.json();
@@ -474,11 +507,12 @@
   {#if showDetails}
     <div class="border-border bg-muted/30 grid gap-3 border-b px-3 py-2.5 sm:grid-cols-2">
       <div class="field">
-        <label class="label" for="wf-slug">Slug (optional)</label>
+        <label class="label" for="wf-slug">Slug {workflow?.slug ? "(locked)" : "(optional)"}</label>
         <input
           id="wf-slug"
           class="input h-8 text-base sm:text-sm"
           type="text"
+          readonly={Boolean(workflow?.slug)}
           bind:value={slug}
           placeholder="auto-from-name"
           oninput={() => {
@@ -839,6 +873,11 @@
     <p class="text-muted-foreground mb-3 text-xs">
       {dirty || !slug ? "Unsaved changes will be saved automatically before running." : `Running saved workflow "${slug}".`}
     </p>
+    {#if errorMsg}
+      <div class="alert mb-3" data-variant="destructive" role="alert">
+        <section class="text-xs">{errorMsg}</section>
+      </div>
+    {/if}
     <form class="space-y-3" onsubmit={runWorkflow}>
       <div class="field">
         <label class="label" for="test-run-inputs">Workflow Inputs (JSON object)</label>

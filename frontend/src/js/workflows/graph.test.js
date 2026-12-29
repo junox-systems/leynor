@@ -112,7 +112,17 @@ test("validateGraphLocal catches cycles, duplicates, and missing required config
   assert.ok(dupRes.stepErrors.a.some((e) => e.includes("Duplicate")));
 });
 
-test("nextStepKey avoids collisions", () => {
+test("nextStepKey avoids collisions and normalizes invalid prefixes within 64 chars", () => {
   const nodes = [{ step_key: "sandbox_1" }, { step_key: "sandbox_2" }];
   assert.equal(nextStepKey("sandbox", nodes), "sandbox_3");
+  const normalized = nextStepKey("123-MyVeryLongKindName_" + "x".repeat(60), []);
+  assert.match(normalized, /^[a-z][a-z0-9_]{0,63}$/);
+});
+
+test("validateGraphLocal handles non-array depends_on without throwing", () => {
+  const bad = {
+    nodes: [{ step_key: "a", kind: "sandbox", depends_on: 123, config: { code: "1" } }],
+  };
+  const res = validateGraphLocal(bad, blocksByKind);
+  assert.ok(res.stepErrors.a.some((e) => e.includes("array")));
 });
