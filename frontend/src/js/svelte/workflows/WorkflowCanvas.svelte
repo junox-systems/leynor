@@ -15,6 +15,7 @@
   } = $props();
 
   const nodeTypes = { block: BlockNode };
+  let selectedEdge = $state(null);
 </script>
 
 <div class="bg-background relative h-full w-full">
@@ -29,8 +30,19 @@
     nodesConnectable={!readonly}
     elementsSelectable={true}
     deleteKeyCode={readonly ? null : ["Backspace", "Delete"]}
-    onnodeclick={({ node }) => onselect(node.id)}
-    onpaneclick={() => onselect(null)}
+    onnodeclick={({ node }) => {
+      selectedEdge = null;
+      onselect(node.id);
+    }}
+    onedgeclick={({ edge }) => {
+      if (!readonly) {
+        selectedEdge = edge;
+      }
+    }}
+    onpaneclick={() => {
+      selectedEdge = null;
+      onselect(null);
+    }}
     {onconnect}
     {ondelete}
     onnodedragstop={ondragstop}
@@ -39,4 +51,22 @@
     <Controls showLock={!readonly} />
     <MiniMap class="hidden md:block" />
   </SvelteFlow>
+
+  {#if !readonly && selectedEdge}
+    <div class="border-border bg-card absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1.5 shadow-md">
+      <span class="font-mono text-xs">{selectedEdge.source} → {selectedEdge.target}</span>
+      <button
+        type="button"
+        class="btn text-destructive"
+        data-variant="ghost"
+        data-size="sm"
+        onclick={() => {
+          ondelete({ nodes: [], edges: [selectedEdge] });
+          selectedEdge = null;
+        }}
+      >
+        Disconnect
+      </button>
+    </div>
+  {/if}
 </div>

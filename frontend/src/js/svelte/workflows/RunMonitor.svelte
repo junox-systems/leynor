@@ -246,13 +246,13 @@
       />
     </div>
 
-    <!-- Step List (mobile) + Selected Step Inspector -->
+    <!-- Step List (Desktop + Mobile) + Selected Step Inspector -->
     <div class="space-y-3 md:col-span-5">
-      <div class="space-y-2 md:hidden {mobileTab === 'steps' ? 'block' : 'hidden'}">
+      <div class="space-y-2 md:block {mobileTab === 'steps' ? 'block' : 'hidden'}">
         {#each run.steps as step}
           <button
             type="button"
-            class="border-border bg-card flex w-full items-center justify-between gap-2 rounded-lg border p-3 text-left {selectedStep?.step_key === step.step_key
+            class="border-border bg-card flex w-full items-center justify-between gap-2 rounded-lg border p-2.5 text-left {selectedStep?.step_key === step.step_key
               ? 'border-primary ring-ring/30 ring-2'
               : ''}"
             onclick={() => {
@@ -289,6 +289,12 @@
           <section class="space-y-3">
             {#if selectedStep.error}
               <p class="text-destructive text-xs">{selectedStep.error}</p>
+            {/if}
+            {#if selectedStep.input && Object.keys(selectedStep.input).length}
+              <div>
+                <div class="mb-1 text-xs font-semibold">Step Input</div>
+                <pre class="bg-muted overflow-x-auto rounded-md p-2.5 text-xs">{JSON.stringify(selectedStep.input, null, 2)}</pre>
+              </div>
             {/if}
             {#if selectedStep.status === "waiting_human" && can_manage}
               {@const requireNote = Boolean(selectedStep.output?.require_note)}
@@ -342,28 +348,41 @@
 {#if waitingStep && can_manage}
   {@const requireNote = Boolean(waitingStep.output?.require_note)}
   {@const noteVal = (noteByStep[waitingStep.step_key] ?? "").trim()}
-  <div class="border-border bg-card sticky bottom-0 z-30 mt-4 flex items-center justify-between gap-2 border-t p-3 md:hidden">
-    <span class="truncate text-xs font-medium">{waitingStep.step_key}: approval needed</span>
-    <div class="flex shrink-0 gap-2">
-      <button
-        type="button"
-        class="btn"
-        data-size="sm"
-        disabled={actionBusy || (requireNote && !noteVal)}
-        onclick={() => resumeGate(waitingStep, true)}
-      >
-        Approve
-      </button>
-      <button
-        type="button"
-        class="btn"
-        data-variant="destructive"
-        data-size="sm"
-        disabled={actionBusy || (requireNote && !noteVal)}
-        onclick={() => resumeGate(waitingStep, false)}
-      >
-        Reject
-      </button>
+  <div class="border-border bg-card sticky bottom-0 z-30 mt-4 space-y-2 border-t p-3 md:hidden">
+    <div class="flex items-center justify-between gap-2">
+      <span class="truncate text-xs font-medium">{waitingStep.step_key}: approval needed</span>
+      <div class="flex shrink-0 gap-2">
+        <button
+          type="button"
+          class="btn"
+          data-size="sm"
+          disabled={actionBusy || (requireNote && !noteVal)}
+          onclick={() => resumeGate(waitingStep, true)}
+        >
+          Approve
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-variant="destructive"
+          data-size="sm"
+          disabled={actionBusy || (requireNote && !noteVal)}
+          onclick={() => resumeGate(waitingStep, false)}
+        >
+          Reject
+        </button>
+      </div>
     </div>
+    {#if requireNote}
+      <input
+        type="text"
+        class="input w-full text-base"
+        placeholder="Note required to approve or reject"
+        value={noteByStep[waitingStep.step_key] ?? ""}
+        oninput={(e) => {
+          noteByStep = { ...noteByStep, [waitingStep.step_key]: e.currentTarget.value };
+        }}
+      />
+    {/if}
   </div>
 {/if}

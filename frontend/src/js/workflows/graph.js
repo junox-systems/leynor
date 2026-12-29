@@ -29,7 +29,7 @@ export function nextStepKey(kind, nodes) {
 /**
  * Compute deterministic left-to-right topological positions for a WorkflowGraph.
  */
-export function computeTopologicalPositions(nodes) {
+export function computeTopologicalPositions(nodes, existingPositions = null) {
   const nodeMap = new Map(nodes.map((n) => [n.step_key, n]));
   const depth = new Map();
 
@@ -53,13 +53,29 @@ export function computeTopologicalPositions(nodes) {
 
   for (const n of nodes) getDepth(n.step_key);
 
+  const occupied = [...(existingPositions?.values() ?? [])];
+  const overlaps = (x, y) =>
+    occupied.some((p) => Math.abs(p.x - x) < 220 && Math.abs(p.y - y) < 100);
+
   const rowCounts = new Map();
   const positions = new Map();
   for (const n of nodes) {
+    if (existingPositions?.has(n.step_key)) {
+      positions.set(n.step_key, existingPositions.get(n.step_key));
+      continue;
+    }
     const col = depth.get(n.step_key) ?? 0;
-    const row = rowCounts.get(col) ?? 0;
+    let row = rowCounts.get(col) ?? 0;
+    let x = col * 290 + 40;
+    let y = row * 140 + 40;
+    while (overlaps(x, y)) {
+      row += 1;
+      y = row * 140 + 40;
+    }
     rowCounts.set(col, row + 1);
-    positions.set(n.step_key, { x: col * 290 + 40, y: row * 140 + 40 });
+    const pos = { x, y };
+    occupied.push(pos);
+    positions.set(n.step_key, pos);
   }
   return positions;
 }
@@ -75,7 +91,7 @@ export function graphToFlow(
   } = {},
 ) {
   const rawNodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
-  const autoPositions = computeTopologicalPositions(rawNodes);
+  const autoPositions = computeTopologicalPositions(rawNodes, existingPositions);
 
   const flowNodes = rawNodes.map((node) => {
     const pos = existingPositions?.get(node.step_key) ??

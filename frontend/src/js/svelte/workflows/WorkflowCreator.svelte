@@ -96,7 +96,57 @@
   }
 
   $effect(() => {
-    syncFlowFromGraph(graph);
+    // Only update selection + validation badges in-place when graph structure hasn't changed.
+    const stepErrs = validation.stepErrors;
+    const sel = selectedStepKey;
+    flowNodes = flowNodes.map((fn) => ({
+      ...fn,
+      selected: fn.id === sel,
+      data: {
+        ...fn.data,
+        errors: stepErrs[fn.id] ?? [],
+      },
+    }));
+  });
+
+  $effect(() => {
+    untrack(() => syncFlowFromGraph(initialGraph));
+  });
+
+  $effect(() => {
+    const onBeforeUnload = (e) => {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onHtmxLeave = (e) => {
+      if (!dirty) return;
+      if (!window.confirm("You have unsaved workflow changes. Leave anyway?")) {
+        e.preventDefault();
+      }
+    };
+    const onKeyDown = (e) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveWorkflow();
+      } else if (
+        e.key.toLowerCase() === "z" &&
+        !e.shiftKey &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
+      ) {
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("htmx:before:request", onHtmxLeave);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("htmx:before:request", onHtmxLeave);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   });
 
   function pushUndo() {
@@ -472,6 +522,15 @@
         onclick={undo}
       >
         Undo
+      </button>
+      <button
+        type="button"
+        class="btn hidden sm:inline-flex"
+        data-variant="outline"
+        data-size="sm"
+        onclick={() => syncFlowFromGraph(graph, true)}
+      >
+        Auto-layout
       </button>
       <button
         type="button"

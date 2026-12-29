@@ -14,11 +14,15 @@
   } = $props();
 
   let draftStepKey = $state("");
+  let renameError = $state("");
+  let jsonConfigErrors = $state({});
   let newBindingVar = $state("");
   let newBindingExpr = $state("input.x");
 
   $effect(() => {
     draftStepKey = node?.step_key ?? "";
+    renameError = "";
+    jsonConfigErrors = {};
   });
 
   const ancestors = $derived(node ? validAncestors(node.step_key, graph) : []);
@@ -75,12 +79,21 @@
     const trimmed = draftStepKey.trim();
     if (!trimmed || trimmed === node.step_key) {
       draftStepKey = node.step_key;
+      renameError = "";
+      return;
+    }
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(trimmed)) {
+      renameError = "step_key must be lowercase snake_case (a-z, 0-9, _).";
+      draftStepKey = node.step_key;
       return;
     }
     const ok = onrename(node.step_key, trimmed);
     if (ok === false) {
+      renameError = `Step key "${trimmed}" already exists or is invalid.`;
       draftStepKey = node.step_key;
+      return;
     }
+    renameError = "";
   }
 
   function addBinding(event) {
@@ -160,6 +173,9 @@
         onblur={commitStepKey}
         onkeydown={(e) => e.key === "Enter" && commitStepKey()}
       />
+      {#if renameError}
+        <p class="text-destructive text-xs">{renameError}</p>
+      {/if}
     </div>
   </div>
 
@@ -191,7 +207,21 @@
       {#each schemaProps as [key, prop]}
         {@const val = node.config?.[key]}
         {@const isReq = requiredFields.has(key)}
-        {#if prop.type === "boolean"}
+        {#if Array.isArray(prop.enum) && prop.enum.length}
+          <div class="field">
+            <label class="label" for={`cfg-${key}`}>{key}{isReq ? " *" : ""}</label>
+            <select
+              id={`cfg-${key}`}
+              class="select text-base sm:text-sm"
+              value={val ?? prop.default ?? prop.enum[0]}
+              onchange={(e) => updateConfig(key, e.currentTarget.value)}
+            >
+              {#each prop.enum as opt}
+                <option value={opt}>{opt}</option>
+              {/each}
+            </select>
+          </div>
+        {:else if prop.type === "boolean"}
           <label class="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -225,13 +255,37 @@
               }}
             />
           </div>
-        {:else if key === "code" || (prop.description ?? "").toLowerCase().includes("snippet")}
+        {:else if prop.type === "object" || prop.type === "array"}
           <div class="field">
             <label class="label" for={`cfg-${key}`}>{key}{isReq ? " *" : ""}</label>
             <textarea
               id={`cfg-${key}`}
               class="textarea font-mono text-base sm:text-xs"
-              rows="6"
+              rows="4"
+              value={typeof val === "string" ? val : JSON.stringify(val ?? (prop.type === "array" ? [] : {}), null, 2)}
+              oninput={(e) => {
+                try {
+                  const parsed = JSON.parse(e.currentTarget.value);
+                  const nextErrs = { ...jsonConfigErrors };
+                  delete nextErrs[key];
+                  jsonConfigErrors = nextErrs;
+                  updateConfig(key, parsed);
+                } catch (err) {
+                  jsonConfigErrors = { ...jsonConfigErrors, [key]: String(err.message || err) };
+                }
+              }}
+            ></textarea>
+            {#if jsonConfigErrors[key]}
+              <p class="text-destructive text-xs">{jsonConfigErrors[key]}</p>
+            {/if}
+          </div>
+        {:else if key === "code" || key === "prompt" || (prop.description ?? "").toLowerCase().includes("snippet")}
+          <div class="field">
+            <label class="label" for={`cfg-${key}`}>{key}{isReq ? " *" : ""}</label>
+            <textarea
+              id={`cfg-${key}`}
+              class="textarea {key === 'code' ? 'font-mono text-base sm:text-xs' : 'text-base sm:text-sm'}"
+              rows={key === "code" ? 6 : 2}
               value={val ?? ""}
               oninput={(e) => updateConfig(key, e.currentTarget.value)}
             ></textarea>
