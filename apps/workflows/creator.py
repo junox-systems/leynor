@@ -28,7 +28,7 @@ Rules:
   appear as top-level variables plus `workflow_input`.
 - Always produce a best-effort runnable `graph` from the user's description using reasonable defaults.
   Only set `graph` to null if the user has not described any workflow action at all.
-- Keep `reply` concise plain text (no special tags or internal reasoning).
+- In `reply`, write 1-2 plain-text sentences explaining the workflow you drafted or what you changed (no special tags).
 """
 
 _CONTROL_TAG_RE = re.compile(r"<\|[^|]+\|>")
@@ -79,6 +79,9 @@ def generate_workflow_draft(
 
     @agent.output_validator
     def _validate_draft(ctx: RunContext[None], draft: WorkflowDraft) -> WorkflowDraft:
+        cleaned_reply = _CONTROL_TAG_RE.sub("", draft.reply).strip()
+        if not cleaned_reply or cleaned_reply in {"...", "Concise"}:
+            raise ModelRetry("reply must be a real 1-2 sentence explanation for the user.")
         if "<|" in draft.suggested_name or len(draft.suggested_name) > 80:
             raise ModelRetry(
                 "suggested_name must be a clean short title (<=80 chars) with no special tags or reasoning."
