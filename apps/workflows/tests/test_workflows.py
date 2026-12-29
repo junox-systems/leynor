@@ -203,6 +203,26 @@ class WorkflowExecutionTests(TestCase):
         assert run.status == WorkflowRun.Status.CANCELLED
         assert run.steps.get(step_key="g").status == StepRun.Status.CANCELLED
 
+    def test_large_step_output_offloads_to_artifact_store(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            run = services.start_run(
+                self.org,
+                graph={
+                    "nodes": [
+                        {
+                            "step_key": "big",
+                            "kind": "sandbox",
+                            "config": {"code": "'x' * 70000"},
+                        }
+                    ]
+                },
+            )
+        run.refresh_from_db()
+        assert run.status == WorkflowRun.Status.SUCCEEDED
+        out = run.output_json["big"]
+        assert out["truncated"] is True
+        assert out["artifact_key"].startswith(f"workflows/{run.id}/big/")
+
 
 class AICreatorTests(TestCase):
     def test_chat_draft_workflow_self_corrects_invalid_graph(self):

@@ -65,7 +65,7 @@ def _persist_output_payload(
     if len(encoded) <= _MAX_INLINE_OUTPUT_BYTES:
         return json.loads(encoded.decode("utf-8"))
     key = f"workflows/{run_id}/{step_key}/attempt-{attempt}.json"
-    ArtifactStore().put(key, encoded, content_type="application/json")
+    ArtifactStore().put(key, encoded)
     return {"artifact_key": key, "size_bytes": len(encoded), "truncated": True}
 
 
