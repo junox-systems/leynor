@@ -156,7 +156,11 @@
       if (k === "s") {
         e.preventDefault();
         saveWorkflow();
-      } else if (k === "d" && selectedStepKey) {
+      } else if (
+        k === "d" &&
+        selectedStepKey &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
+      ) {
         e.preventDefault();
         duplicateNode(selectedStepKey);
       } else if (
@@ -467,6 +471,7 @@
   }
 
   async function saveWorkflow() {
+    if (saveBusy) return null;
     errorMsg = "";
     statusMsg = "";
     if (jsonError) {
