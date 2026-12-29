@@ -24,6 +24,7 @@ PURPOSES = {
     "instagram.hook": (LLM, "Reel · Hook"),
     "instagram.board": (LLM, "Reel · Board"),
     "carousel.draft": (LLM, "Carousel · Strategy & slide copy"),
+    "workflow.create": (LLM, "Workflow · AI Block Composer"),
 }
 
 

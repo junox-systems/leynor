@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "apps.runs",
     "apps.text",
     "apps.sandbox",
+    "apps.workflows",
     "apps.ai",
     "apps.image",
     "apps.video",

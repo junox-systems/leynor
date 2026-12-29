@@ -1,0 +1,81 @@
+"""AI Chat Workflow Creator using pydantic-ai with bounded self-correction."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pydantic_ai import Agent, ModelRetry, RunContext
+
+from apps.ai.services import llm
+from apps.workflows.registry import block_catalog_payload
+from apps.workflows.schemas import WorkflowDraft, WorkflowGraph
+
+WORKFLOW_CREATOR_PURPOSE = "workflow.create"
+
+_SYSTEM_PROMPT = """You are Leynor's Workflow Creator assistant.
+Given the user's requirements, desired outcomes, and the available Blocks catalog,
+design a valid, minimal, deterministic workflow DAG (`WorkflowDraft`).
+
+Rules:
+- Use ONLY `kind` values present in the Blocks catalog.
+- Keep `step_key` concise lowercase snake_case (e.g. `score_items`, `approve_draft`).
+- Wire dependencies via `depends_on` (acyclic DAG).
+- Bind data explicitly via `input_bindings` using `input.<field>` or `steps.<ancestor>.output.<field>`.
+- For `sandbox` blocks, remember Monty runs a safe Python subset (no network/FS/pip); bound inputs
+  appear as top-level variables plus `workflow_input`.
+- If requirements are still ambiguous, set `graph` to null and ask one focused clarifying question in `reply`.
+"""
+
+
+def _build_prompt(
+    messages: list[dict[str, str]],
+    current_graph: dict[str, Any] | None,
+) -> str:
+    catalog = json.dumps(block_catalog_payload(), indent=2)
+    history_lines = [
+        f"{m.get('role', 'user').upper()}: {m.get('content', '')}"
+        for m in messages[-12:]
+    ]
+    parts = [
+        "Available Blocks catalog:",
+        catalog,
+    ]
+    if current_graph:
+        parts.extend(
+            [
+                "Current workflow draft JSON (modify or refine this if asked):",
+                json.dumps(current_graph, indent=2),
+            ]
+        )
+    parts.extend(["Conversation:", "\n".join(history_lines)])
+    return "\n\n".join(parts)
+
+
+def generate_workflow_draft(
+    messages: list[dict[str, str]],
+    *,
+    current_graph: dict[str, Any] | None = None,
+    model: Any = None,
+) -> WorkflowDraft:
+    """Run one turn of the Workflow Creator chat with Pydantic self-correction."""
+    resolved_model = model if model is not None else llm(WORKFLOW_CREATOR_PURPOSE)
+    agent: Agent[None, WorkflowDraft] = Agent(
+        resolved_model,
+        output_type=WorkflowDraft,
+        system_prompt=_SYSTEM_PROMPT,
+        retries=3,
+    )
+
+    @agent.output_validator
+    def _validate_draft(ctx: RunContext[None], draft: WorkflowDraft) -> WorkflowDraft:
+        if draft.graph is not None:
+            try:
+                WorkflowGraph.model_validate(draft.graph.model_dump())
+            except Exception as exc:
+                raise ModelRetry(f"WorkflowGraph validation failed: {exc}") from exc
+        return draft
+
+    prompt = _build_prompt(messages, current_graph)
+    result = agent.run_sync(prompt)
+    return result.output

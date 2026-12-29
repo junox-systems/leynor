@@ -8,7 +8,7 @@ APPS = Path(__file__).resolve().parents[1] / "apps"
 CHANNELS = ("instagram", "tiktok", "twitter", "linkedin")
 ENGINES = ("text", "image", "video", "sandbox")
 CONTAINERS = ("projects", "campaigns", "brands")
-LAYERS = ("context_library", "intelligence", "creation", "distribution")
+LAYERS = ("context_library", "intelligence", "creation", "distribution", "workflows")
 CONFIG = ("ai",)
 STORES = ("runs",)
 CONTEXTS = CONTAINERS + LAYERS + CHANNELS + ENGINES + STORES + CONFIG
@@ -21,6 +21,7 @@ ALLOWED = {
     "intelligence": {"projects", "brands", "campaigns", "context_library"},
     "creation": {"campaigns", "projects", "brands", "context_library", "intelligence", "text", "image", "runs", "ai"},
     "distribution": {"campaigns", "brands", "context_library", "creation", "runs", "ai"},
+    "workflows": {"sandbox", "runs", "ai"},
     # A channel may import the campaign layer, every engine and the store.
     "instagram": {"campaigns", "projects", "text", "image", "video", "runs", "ai"},
     "tiktok": {"campaigns"},
