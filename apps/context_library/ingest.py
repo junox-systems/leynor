@@ -12,7 +12,7 @@ import tempfile
 from django.db import transaction
 import xberg
 
-from .models import ContextChunk, ContextSource
+from .models import ContextChunk, ContextSource, SourceStatus
 
 _DATA_URI_RE = re.compile(
     r"!\[[^\]]*\]\(data:[^)]+\)|data:image/[^\s)\"'>]+",
@@ -100,17 +100,30 @@ def extract_with_xberg(source: ContextSource) -> list[tuple[str, str, float]]:
     return results
 
 
-def ingest_source(source: ContextSource) -> int:
+def ingest_source(source: ContextSource, *, expected_started_at=None) -> int:
     """Parse, chunk via xberg, and store ContextChunks."""
     extracted = extract_with_xberg(source)
-    lib = source.library
     with transaction.atomic():
-        source.chunks.all().delete()
+        locked = (
+            ContextSource.objects.select_for_update()
+            .select_related("library")
+            .filter(pk=source.pk)
+            .first()
+        )
+        if locked is None:
+            return 0
+        if expected_started_at is not None and (
+            locked.status != SourceStatus.PROCESSING
+            or locked.processing_started_at != expected_started_at
+        ):
+            return 0
+        lib = locked.library
+        locked.chunks.all().delete()
         rows = [
             ContextChunk(
                 organization=lib.organization,
                 library=lib,
-                source=source,
+                source=locked,
                 role=lib.role,
                 brand_id=lib.brand_id,
                 campaign_id=lib.campaign_id,
@@ -125,9 +138,9 @@ def ingest_source(source: ContextSource) -> int:
         if rows:
             ContextChunk.objects.bulk_create(rows)
         update_fields = ["chunk_count", "updated_at"]
-        if source.title == "Untitled source" and rows and rows[0].heading:
-            source.title = rows[0].heading[:160]
+        if locked.title == "Untitled source" and rows and rows[0].heading:
+            locked.title = rows[0].heading[:160]
             update_fields.append("title")
-        source.chunk_count = len(rows)
-        source.save(update_fields=update_fields)
+        locked.chunk_count = len(rows)
+        locked.save(update_fields=update_fields)
     return len(rows)

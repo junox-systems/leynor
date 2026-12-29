@@ -70,8 +70,15 @@ def validate_uploaded_file(uploaded) -> None:
                     infos = zf.infolist()
                     if len(infos) > MAX_ZIP_ENTRIES:
                         raise SourceValidationError("Archive has too many entries.")
-                    if sum(i.file_size for i in infos) > MAX_ZIP_UNCOMPRESSED_BYTES:
-                        raise SourceValidationError("Archive uncompressed size exceeds limit.")
+                    total_uncompressed = 0
+                    for info in infos:
+                        with zf.open(info, "r") as member:
+                            while chunk := member.read(65536):
+                                total_uncompressed += len(chunk)
+                                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                                    raise SourceValidationError(
+                                        "Archive uncompressed size exceeds limit."
+                                    )
                     names = set(zf.namelist())
                     if ext == ".docx" and "word/document.xml" not in names:
                         raise SourceValidationError("Invalid DOCX file.")
@@ -149,13 +156,26 @@ def create_library(
     return lib
 
 
+def _delete_files(files: list[tuple]) -> None:
+    for storage, key in files:
+        try:
+            storage.delete(key)
+        except Exception:
+            logger.warning("Failed to delete storage key %s", key, exc_info=True)
+
+
 def delete_library(library: ContextLibrary) -> str:
     """Delete `library` and remove its stored source files after commit."""
-    files = [(src.file.storage, src.file.name) for src in library.sources.exclude(file="") if src.file]
     name = library.name
     with transaction.atomic():
+        files = [
+            (src.file.storage, src.file.name)
+            for src in library.sources.exclude(file="")
+            if src.file
+        ]
         library.delete()
-        transaction.on_commit(lambda: [storage.delete(key) for storage, key in files])
+        if files:
+            transaction.on_commit(lambda: _delete_files(files))
     return name
 
 
@@ -216,12 +236,11 @@ def retry_source(source: ContextSource) -> bool:
 def delete_source(source: ContextSource) -> str:
     """Delete `source` and remove its stored file after commit."""
     title = source.title
-    file_ref = (source.file.storage, source.file.name) if source.file else None
     with transaction.atomic():
+        files = [(source.file.storage, source.file.name)] if source.file else []
         source.delete()
-        if file_ref is not None:
-            storage, key = file_ref
-            transaction.on_commit(lambda: storage.delete(key))
+        if files:
+            transaction.on_commit(lambda: _delete_files(files))
     return title
 
 

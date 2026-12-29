@@ -208,7 +208,8 @@ def test_context_source_fsm_failure_records_error(ctx_env, monkeypatch):
     assert ingest_source_task(str(src.pk)) == 0
     src.refresh_from_db()
     assert src.status == SourceStatus.FAILED
-    assert "corrupt stream" in src.error_message
+    assert src.error_message == "Ingestion failed. Check logs or retry."
+    assert "corrupt stream" not in src.error_message
 
 
 @pytest.mark.django_db
@@ -527,3 +528,32 @@ def test_reap_stuck_sources_default_exceeds_q_timeout(ctx_env):
     truly_stuck.refresh_from_db()
     assert still_running.status == SourceStatus.PROCESSING
     assert truly_stuck.status == SourceStatus.FAILED
+
+
+@pytest.mark.django_db
+def test_ingest_source_stale_worker_guard_preserves_newer_chunks(ctx_env):
+    lib = ContextLibrary.objects.create(
+        organization=ctx_env["org"], name="Race Lib", role=ContextRole.CONTENT
+    )
+    t_old = timezone.now() - timedelta(minutes=40)
+    t_new = timezone.now()
+    src = ContextSource.objects.create(
+        library=lib,
+        title="Race Doc",
+        body="# Fresh\n\nNew content.",
+        status=SourceStatus.PROCESSING,
+        processing_started_at=t_new,
+    )
+    ContextChunk.objects.create(
+        organization=ctx_env["org"],
+        library=lib,
+        source=src,
+        role=ContextRole.CONTENT,
+        chunk_index=0,
+        heading="Fresh",
+        content="Kept chunk",
+        char_count=10,
+        signal_score=1.0,
+    )
+    assert ingest_source(src, expected_started_at=t_old) == 0
+    assert list(src.chunks.values_list("content", flat=True)) == ["Kept chunk"]

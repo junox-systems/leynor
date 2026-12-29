@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import logging
 
 from django.db.models import F
 from django.utils import timezone
@@ -10,7 +11,9 @@ from django.utils import timezone
 from .ingest import ingest_source
 from .models import ContextSource, RetrievalLog, SourceStatus
 
+logger = logging.getLogger(__name__)
 MAX_INGEST_ATTEMPTS = 3
+SAFE_INGEST_ERROR = "Ingestion failed. Check logs or retry."
 
 
 def ingest_source_task(source_id: str) -> int:
@@ -35,15 +38,16 @@ def ingest_source_task(source_id: str) -> int:
         return 0
 
     try:
-        count = ingest_source(source)
-    except Exception as exc:
+        count = ingest_source(source, expected_started_at=now)
+    except Exception:
+        logger.exception("ContextSource %s ingestion failed", source_id)
         ContextSource.objects.filter(
             pk=source_id,
             status=SourceStatus.PROCESSING,
             processing_started_at=now,
         ).update(
             status=SourceStatus.FAILED,
-            error_message=str(exc)[:500],
+            error_message=SAFE_INGEST_ERROR,
             updated_at=timezone.now(),
         )
         return 0
