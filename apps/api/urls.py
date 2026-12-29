@@ -17,6 +17,14 @@ from .views import (
     ReelRouteController,
     UserDetailController,
     UserListController,
+    WorkflowBlockListController,
+    WorkflowChatController,
+    WorkflowDetailController,
+    WorkflowListCreateController,
+    WorkflowRunCancelController,
+    WorkflowRunDetailController,
+    WorkflowRunStartController,
+    WorkflowStepResumeController,
 )
 
 urlpatterns = [
@@ -81,5 +89,45 @@ urlpatterns = [
         "context/retrieve/",
         ContextRetrieveController.as_view(),
         name="api-context-retrieve",
+    ),
+    path(
+        "workflows/blocks/",
+        WorkflowBlockListController.as_view(),
+        name="api-workflow-blocks",
+    ),
+    path(
+        "workflows/chat/",
+        WorkflowChatController.as_view(),
+        name="api-workflow-chat",
+    ),
+    path(
+        "workflows/runs/<uuid:run_id>/",
+        WorkflowRunDetailController.as_view(),
+        name="api-workflow-run-detail",
+    ),
+    path(
+        "workflows/runs/<uuid:run_id>/steps/<str:step_key>/resume/",
+        WorkflowStepResumeController.as_view(),
+        name="api-workflow-step-resume",
+    ),
+    path(
+        "workflows/runs/<uuid:run_id>/cancel/",
+        WorkflowRunCancelController.as_view(),
+        name="api-workflow-run-cancel",
+    ),
+    path(
+        "workflows/",
+        WorkflowListCreateController.as_view(),
+        name="api-workflow-list",
+    ),
+    path(
+        "workflows/<slug:slug>/",
+        WorkflowDetailController.as_view(),
+        name="api-workflow-detail",
+    ),
+    path(
+        "workflows/<slug:slug>/run/",
+        WorkflowRunStartController.as_view(),
+        name="api-workflow-run-start",
     ),
 ]

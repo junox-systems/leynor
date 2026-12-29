@@ -38,6 +38,8 @@ from apps.instagram.panels import pitch_payload, route_payload
 from apps.orgs import rbac
 from apps.orgs.rbac import current_session
 from apps.users.models import User
+from apps.workflows import services as workflow_services
+from apps.workflows.models import Workflow, WorkflowRun
 
 from .auth import OrgApiKeySyncAuth
 from .schemas.context_library import (
@@ -64,6 +66,21 @@ from .schemas.creation import (
 from .schemas.dashboard import ActivityEntrySchema
 from .schemas.reel import PitchPathParams, ReelPathParams, RunStatusSchema
 from .schemas.user import UserPathParams, UserSchema
+from .schemas.workflows import (
+    BlockSchema,
+    StepResumeBody,
+    StepRunSchema,
+    WorkflowChatBody,
+    WorkflowChatResponseSchema,
+    WorkflowRunPathParams,
+    WorkflowRunProgressSchema,
+    WorkflowRunSchema,
+    WorkflowRunStartBody,
+    WorkflowSaveBody,
+    WorkflowSchema,
+    WorkflowSlugPathParams,
+    WorkflowStepPathParams,
+)
 
 
 class UserListController(Controller[MsgspecSerializer]):
@@ -563,3 +580,242 @@ class ContextRetrieveController(Controller[MsgspecSerializer]):
             ),
             status_code=HTTPStatus.OK,
         )
+
+
+def _workflow_schema(wf: Workflow) -> WorkflowSchema:
+    return WorkflowSchema(**workflow_services.serialize_workflow(wf))
+
+
+def _workflow_run_schema(run: WorkflowRun) -> WorkflowRunSchema:
+    data = workflow_services.serialize_run(run)
+    return WorkflowRunSchema(
+        **{
+            **data,
+            "progress": WorkflowRunProgressSchema(**data["progress"]),
+            "steps": [StepRunSchema(**s) for s in data["steps"]],
+        }
+    )
+
+
+def _get_workflow_or_404(controller, slug: str, *, perm: str = "orgs.view_organization") -> Workflow:
+    org = _require_org_perm(controller, perm)
+    wf = Workflow.objects.filter(organization=org, slug=slug).first()
+    if wf is None:
+        raise APIError(
+            controller.format_error("Workflow not found"),
+            status_code=HTTPStatus.NOT_FOUND,
+        )
+    return wf
+
+
+def _get_run_or_404(controller, run_id: str, *, perm: str = "orgs.view_organization") -> WorkflowRun:
+    org = _require_org_perm(controller, perm)
+    run = (
+        WorkflowRun.objects.prefetch_related("steps")
+        .filter(organization=org, id=run_id)
+        .first()
+    )
+    if run is None:
+        raise APIError(
+            controller.format_error("Workflow run not found"),
+            status_code=HTTPStatus.NOT_FOUND,
+        )
+    return run
+
+
+class WorkflowBlockListController(Controller[MsgspecSerializer]):
+    """List registered workflow Blocks and their schemas."""
+
+    auth = CONTEXT_AUTH
+    responses = [ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN)]
+
+    def get(self) -> list[BlockSchema]:
+        _require_org_perm(self, "orgs.view_organization")
+        return [BlockSchema(**b) for b in workflow_services.list_blocks()]
+
+
+class WorkflowListCreateController(Controller[MsgspecSerializer]):
+    """List saved Workflows or save/update a Workflow definition."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.UNPROCESSABLE_ENTITY),
+    ]
+
+    def get(self) -> list[WorkflowSchema]:
+        org = _require_org_perm(self, "orgs.view_organization")
+        return [_workflow_schema(wf) for wf in Workflow.objects.filter(organization=org)]
+
+    def post(self, parsed_body: Body[WorkflowSaveBody]) -> WorkflowSchema:
+        org = _require_org_perm(self, "orgs.change_organization")
+        user = self.request.user if self.request.user.is_authenticated else None
+        try:
+            wf = workflow_services.save_workflow(
+                org,
+                name=parsed_body.name,
+                slug=parsed_body.slug,
+                description=parsed_body.description,
+                graph=parsed_body.graph,
+                is_active=parsed_body.is_active,
+                created_by=user,
+            )
+        except DjangoValidationError as exc:
+            raise APIError(
+                self.format_error(str(exc)),
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            )
+        return self.to_response(_workflow_schema(wf), status_code=HTTPStatus.CREATED)
+
+
+class WorkflowDetailController(Controller[MsgspecSerializer]):
+    """Get or delete a saved Workflow by slug."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
+    ]
+
+    def get(self, parsed_path: Path[WorkflowSlugPathParams]) -> WorkflowSchema:
+        wf = _get_workflow_or_404(self, parsed_path.slug, perm="orgs.view_organization")
+        return _workflow_schema(wf)
+
+    def delete(self, parsed_path: Path[WorkflowSlugPathParams]) -> StatusSchema:
+        wf = _get_workflow_or_404(self, parsed_path.slug, perm="orgs.delete_organization")
+        workflow_services.delete_workflow(wf)
+        return StatusSchema(status="deleted")
+
+
+class WorkflowChatController(Controller[MsgspecSerializer]):
+    """AI Chat Workflow Creator: turn requirements into a validated WorkflowDraft."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(WorkflowChatResponseSchema, status_code=HTTPStatus.OK),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.UNPROCESSABLE_ENTITY),
+    ]
+
+    def post(self, parsed_body: Body[WorkflowChatBody]) -> WorkflowChatResponseSchema:
+        _require_org_perm(self, "orgs.change_organization")
+        msgs = [{"role": m.role, "content": m.content} for m in parsed_body.messages]
+        try:
+            draft = workflow_services.chat_draft_workflow(
+                msgs,
+                current_graph=parsed_body.current_graph,
+            )
+        except Exception as exc:
+            raise APIError(
+                self.format_error(str(exc)),
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            )
+        return self.to_response(
+            WorkflowChatResponseSchema(
+                reply=draft.reply,
+                suggested_name=draft.suggested_name,
+                suggested_description=draft.suggested_description,
+                graph=draft.graph.model_dump() if draft.graph is not None else None,
+            ),
+            status_code=HTTPStatus.OK,
+        )
+
+
+class WorkflowRunStartController(Controller[MsgspecSerializer]):
+    """Start a new WorkflowRun from a saved Workflow."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.UNPROCESSABLE_ENTITY),
+    ]
+
+    def post(
+        self,
+        parsed_path: Path[WorkflowSlugPathParams],
+        parsed_body: Body[WorkflowRunStartBody],
+    ) -> WorkflowRunSchema:
+        wf = _get_workflow_or_404(self, parsed_path.slug, perm="orgs.change_organization")
+        user = self.request.user if self.request.user.is_authenticated else None
+        try:
+            run = workflow_services.start_run(
+                wf.organization,
+                workflow=wf,
+                inputs=parsed_body.inputs,
+                title=parsed_body.title,
+                idempotency_key=parsed_body.idempotency_key,
+                created_by=user,
+            )
+        except DjangoValidationError as exc:
+            raise APIError(
+                self.format_error(str(exc)),
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            )
+        run.refresh_from_db()
+        return self.to_response(_workflow_run_schema(run), status_code=HTTPStatus.CREATED)
+
+
+class WorkflowRunDetailController(Controller[MsgspecSerializer]):
+    """Poll status and step outputs of a WorkflowRun."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
+    ]
+
+    def get(self, parsed_path: Path[WorkflowRunPathParams]) -> WorkflowRunSchema:
+        run = _get_run_or_404(self, parsed_path.run_id, perm="orgs.view_organization")
+        return _workflow_run_schema(run)
+
+
+class WorkflowStepResumeController(Controller[MsgspecSerializer]):
+    """Approve or reject a waiting_human step."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(WorkflowRunSchema, status_code=HTTPStatus.OK),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.UNPROCESSABLE_ENTITY),
+    ]
+
+    def post(
+        self,
+        parsed_path: Path[WorkflowStepPathParams],
+        parsed_body: Body[StepResumeBody],
+    ) -> WorkflowRunSchema:
+        run = _get_run_or_404(self, parsed_path.run_id, perm="orgs.change_organization")
+        try:
+            run = workflow_services.resume_step(
+                run,
+                parsed_path.step_key,
+                approved=parsed_body.approved,
+                note=parsed_body.note,
+                payload=parsed_body.payload,
+            )
+        except DjangoValidationError as exc:
+            raise APIError(
+                self.format_error(str(exc)),
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            )
+        run.refresh_from_db()
+        return self.to_response(_workflow_run_schema(run), status_code=HTTPStatus.OK)
+
+
+class WorkflowRunCancelController(Controller[MsgspecSerializer]):
+    """Cancel an in-flight WorkflowRun."""
+
+    auth = CONTEXT_AUTH
+    responses = [
+        ResponseSpec(WorkflowRunSchema, status_code=HTTPStatus.OK),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.FORBIDDEN),
+        ResponseSpec(ErrorModel, status_code=HTTPStatus.NOT_FOUND),
+    ]
+
+    def post(self, parsed_path: Path[WorkflowRunPathParams]) -> WorkflowRunSchema:
+        run = _get_run_or_404(self, parsed_path.run_id, perm="orgs.change_organization")
+        run = workflow_services.cancel_run(run)
+        run.refresh_from_db()
+        return self.to_response(_workflow_run_schema(run), status_code=HTTPStatus.OK)
