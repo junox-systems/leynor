@@ -1,6 +1,13 @@
 const STEP_KEY_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const BINDING_RE = /^(input|steps\.[a-z][a-z0-9_]{0,63}\.output)(?:\.[a-zA-Z0-9_]+)*$/;
 
+export function statusBadgeVariant(status) {
+  if (status === "failed" || status === "cancelled") return "destructive";
+  if (status === "succeeded") return "primary";
+  if (status === "waiting_human" || status === "running") return "secondary";
+  return "outline";
+}
+
 export function readCookie(cookieName) {
   const match = document.cookie
     .split("; ")

@@ -1,7 +1,7 @@
 <script>
   import { untrack } from "svelte";
   import WorkflowCanvas from "./WorkflowCanvas.svelte";
-  import { graphToFlow, readCookie } from "../../workflows/graph.js";
+  import { graphToFlow, readCookie, statusBadgeVariant } from "../../workflows/graph.js";
 
   let { run: initialRun, can_manage = false, urls = {} } = $props();
 
@@ -25,7 +25,9 @@
   const isTerminal = $derived(
     run.status === "succeeded" || run.status === "failed" || run.status === "cancelled",
   );
-  const shouldPoll = $derived(run.status === "pending" || run.status === "running");
+  const shouldPoll = $derived(
+    run.status === "pending" || run.status === "running" || run.status === "waiting_human",
+  );
 
   const stepByKey = $derived(Object.fromEntries((run.steps ?? []).map((s) => [s.step_key, s])));
   const selectedStep = $derived(stepByKey[selectedStepKey] ?? run.steps?.[0] ?? null);
@@ -154,6 +156,11 @@
         </span>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        {#if urls.edit}
+          <a href={urls.edit} class="btn" data-variant="outline" data-size="sm">
+            Edit Workflow
+          </a>
+        {/if}
         <button
           type="button"
           class="btn"
@@ -262,10 +269,10 @@
             <div class="min-w-0">
               <div class="truncate text-sm font-semibold">{step.step_key}</div>
               <div class="text-muted-foreground text-xs">
-                {step.kind} · Attempt {step.attempt}/{step.max_attempts}
+                {step.kind} · Attempt {step.attempt}/{step.max_attempts}{#if step.output?.duration_ms != null} · {Math.round(step.output.duration_ms)}ms{/if}
               </div>
             </div>
-            <span class="badge shrink-0" data-variant={step.status === "failed" ? "destructive" : "secondary"}>
+            <span class="badge shrink-0" data-variant={statusBadgeVariant(step.status)}>
               {step.status}
             </span>
           </button>
@@ -278,7 +285,7 @@
             <div class="flex items-center gap-2">
               <span class="text-sm font-semibold">{selectedStep.step_key}</span>
               <span class="badge" data-variant="outline">{selectedStep.kind}</span>
-              <span class="badge" data-variant={selectedStep.status === "failed" ? "destructive" : "secondary"}>
+              <span class="badge" data-variant={statusBadgeVariant(selectedStep.status)}>
                 {selectedStep.status}
               </span>
             </div>

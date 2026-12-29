@@ -53,7 +53,10 @@
 
   let selectedStepKey = $state(null);
   let undoStack = $state([]);
+  let redoStack = $state([]);
+  let lastEditCoalesce = { key: null, at: 0 };
   let dirty = $state(false);
+  let fitTrigger = $state(0);
 
   // Mobile navigation & overlays
   let mobileTab = $state("canvas"); // canvas | steps | chat | json
@@ -92,8 +95,12 @@
       errorsByStep: validation.stepErrors,
       selectedKey: selectedStepKey,
     });
+    for (const n of nodes) {
+      positionCache.set(n.id, n.position);
+    }
     flowNodes = nodes;
     flowEdges = edges;
+    if (resetPositions) fitTrigger += 1;
   }
 
   $effect(() => {
@@ -129,17 +136,36 @@
       }
     };
     const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        if (showRunModal) {
+          showRunModal = false;
+          return;
+        }
+        if (showBlockSheet) {
+          showBlockSheet = false;
+          pendingEdgeSplit = null;
+          return;
+        }
+        if (selectedStepKey) {
+          selectedStepKey = null;
+          return;
+        }
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key.toLowerCase() === "s") {
+      const k = e.key.toLowerCase();
+      if (k === "s") {
         e.preventDefault();
         saveWorkflow();
+      } else if (k === "d" && selectedStepKey) {
+        e.preventDefault();
+        duplicateNode(selectedStepKey);
       } else if (
-        e.key.toLowerCase() === "z" &&
-        !e.shiftKey &&
+        k === "z" &&
         !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
       ) {
         e.preventDefault();
-        undo();
+        if (e.shiftKey) redo();
+        else undo();
       }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
@@ -152,19 +178,30 @@
     };
   });
 
-  function pushUndo() {
-    undoStack = [
-      ...undoStack.slice(-19),
-      {
-        graph: structuredClone($state.snapshot(graph)),
-        selectedStepKey,
-        positions: [...positionCache.entries()],
-      },
-    ];
+  function makeSnapshot() {
+    return {
+      graph: structuredClone($state.snapshot(graph)),
+      selectedStepKey,
+      positions: [...positionCache.entries()],
+    };
   }
 
-  function applyGraph(nextGraph, { recordUndo = true, resetPositions = false, preserveText = false } = {}) {
-    if (recordUndo) pushUndo();
+  function pushUndo(coalesceKey = null) {
+    const now = Date.now();
+    if (coalesceKey && lastEditCoalesce.key === coalesceKey && now - lastEditCoalesce.at < 600) {
+      lastEditCoalesce.at = now;
+      return;
+    }
+    lastEditCoalesce = { key: coalesceKey, at: now };
+    undoStack = [...undoStack.slice(-19), makeSnapshot()];
+    redoStack = [];
+  }
+
+  function applyGraph(
+    nextGraph,
+    { recordUndo = true, coalesceKey = null, resetPositions = false, preserveText = false } = {},
+  ) {
+    if (recordUndo) pushUndo(coalesceKey);
     graph = nextGraph;
     if (!preserveText) {
       graphText = JSON.stringify(nextGraph, null, 2);
@@ -178,9 +215,22 @@
     if (!undoStack.length) return;
     const prev = undoStack[undoStack.length - 1];
     undoStack = undoStack.slice(0, -1);
+    redoStack = [...redoStack.slice(-19), makeSnapshot()];
+    lastEditCoalesce = { key: null, at: 0 };
     positionCache = new Map(prev.positions ?? []);
     selectedStepKey = prev.selectedStepKey ?? null;
     applyGraph(prev.graph, { recordUndo: false });
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    redoStack = redoStack.slice(0, -1);
+    undoStack = [...undoStack.slice(-19), makeSnapshot()];
+    lastEditCoalesce = { key: null, at: 0 };
+    positionCache = new Map(next.positions ?? []);
+    selectedStepKey = next.selectedStepKey ?? null;
+    applyGraph(next.graph, { recordUndo: false });
   }
 
   function addBlockNode(block) {
@@ -246,7 +296,22 @@
     const nextNodes = (graph.nodes ?? []).map((n) =>
       n.step_key === stepKey ? { ...n, ...patch } : n,
     );
-    applyGraph({ ...graph, nodes: nextNodes });
+    applyGraph({ ...graph, nodes: nextNodes }, { coalesceKey: stepKey });
+  }
+
+  function duplicateNode(stepKey) {
+    const source = (graph.nodes ?? []).find((n) => n.step_key === stepKey);
+    if (!source) return;
+    const newKey = nextStepKey(source.kind, graph.nodes ?? []);
+    const cloned = structuredClone($state.snapshot(source));
+    cloned.step_key = newKey;
+    cloned.label = `${source.label || source.step_key} (copy)`;
+    const srcPos = positionCache.get(stepKey);
+    if (srcPos) {
+      positionCache.set(newKey, { x: srcPos.x + 40, y: srcPos.y + 40 });
+    }
+    applyGraph({ ...graph, nodes: [...(graph.nodes ?? []), cloned] });
+    selectedStepKey = newKey;
   }
 
   function handleRename(oldKey, newKey) {
@@ -559,6 +624,16 @@
         class="btn hidden sm:inline-flex"
         data-variant="outline"
         data-size="sm"
+        disabled={!redoStack.length}
+        onclick={redo}
+      >
+        Redo
+      </button>
+      <button
+        type="button"
+        class="btn hidden sm:inline-flex"
+        data-variant="outline"
+        data-size="sm"
         onclick={() => syncFlowFromGraph(graph, true)}
       >
         Auto-layout
@@ -626,9 +701,9 @@
     </div>
   {/if}
 
-  {#if errorMsg || statusMsg || validation.graphErrors.length}
+  {#if (!showRunModal && errorMsg) || statusMsg || validation.graphErrors.length}
     <div class="border-border border-b px-3 py-2">
-      {#if errorMsg}
+      {#if !showRunModal && errorMsg}
         <div class="alert" data-variant="destructive" role="alert">
           <section class="text-xs">{errorMsg}</section>
         </div>
@@ -743,6 +818,7 @@
       <WorkflowCanvas
         bind:nodes={flowNodes}
         bind:edges={flowEdges}
+        {fitTrigger}
         onselect={(id) => {
           selectedStepKey = id;
         }}
@@ -897,6 +973,7 @@
           errors={validation.stepErrors[selectedNode.step_key] ?? []}
           onupdate={updateNode}
           onrename={handleRename}
+          onduplicate={duplicateNode}
           ondelete={deleteNode}
         />
       {:else}
@@ -911,7 +988,12 @@
 <!-- Mobile Bottom Sheet: Node Inspector -->
 {#if selectedNode}
   <div class="fixed inset-0 z-40 bg-black/40 lg:hidden" role="presentation" onclick={() => (selectedStepKey = null)}></div>
-  <div class="border-border bg-card fixed inset-x-0 bottom-0 z-50 max-h-[82dvh] overflow-y-auto rounded-t-xl border-t shadow-xl lg:hidden">
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Step inspector"
+    class="border-border bg-card fixed inset-x-0 bottom-0 z-50 max-h-[82dvh] overflow-y-auto rounded-t-xl border-t shadow-xl lg:hidden"
+  >
     <NodeInspector
       node={selectedNode}
       block={blocksByKind[selectedNode.kind] ?? null}
@@ -920,6 +1002,7 @@
       errors={validation.stepErrors[selectedNode.step_key] ?? []}
       onupdate={updateNode}
       onrename={handleRename}
+      onduplicate={duplicateNode}
       ondelete={deleteNode}
       onclose={() => {
         selectedStepKey = null;
@@ -931,7 +1014,12 @@
 <!-- Add Block Sheet (Mobile + Edge Insert) -->
 {#if showBlockSheet}
   <div class="fixed inset-0 z-40 bg-black/40" role="presentation" onclick={() => { showBlockSheet = false; pendingEdgeSplit = null; }}></div>
-  <div class="border-border bg-card fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[75dvh] max-w-lg space-y-3 overflow-y-auto rounded-t-xl border-t p-4 shadow-xl">
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Add block"
+    class="border-border bg-card fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[75dvh] max-w-lg space-y-3 overflow-y-auto rounded-t-xl border-t p-4 shadow-xl"
+  >
     <div class="flex items-center justify-between">
       <h3 class="text-sm font-semibold">
         {pendingEdgeSplit ? `Insert between ${pendingEdgeSplit.source} → ${pendingEdgeSplit.target}` : "Add Block"}
@@ -959,7 +1047,12 @@
 <!-- Test Run Modal -->
 {#if showRunModal}
   <div class="fixed inset-0 z-40 bg-black/50" role="presentation" onclick={() => (showRunModal = false)}></div>
-  <div class="border-border bg-card fixed inset-x-4 top-1/2 z-50 mx-auto max-w-lg -translate-y-1/2 rounded-xl border p-5 shadow-xl">
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Test Run Workflow"
+    class="border-border bg-card fixed inset-x-4 top-1/2 z-50 mx-auto max-w-lg -translate-y-1/2 rounded-xl border p-5 shadow-xl"
+  >
     <div class="mb-3 flex items-center justify-between">
       <h3 class="text-base font-semibold">Test Run Workflow</h3>
       <button type="button" class="btn" data-variant="ghost" data-size="sm" onclick={() => (showRunModal = false)}>

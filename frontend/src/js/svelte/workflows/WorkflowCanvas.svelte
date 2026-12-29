@@ -8,6 +8,7 @@
     nodes = $bindable([]),
     edges = $bindable([]),
     readonly = false,
+    fitTrigger = 0,
     onselect = () => {},
     onconnect = () => {},
     ondelete = () => {},
@@ -17,41 +18,48 @@
 
   const nodeTypes = { block: BlockNode };
   let selectedEdge = $state(null);
+
+  function handleFlowDelete(payload) {
+    selectedEdge = null;
+    ondelete(payload);
+  }
 </script>
 
 <div class="bg-background relative h-full w-full">
-  <SvelteFlow
-    bind:nodes
-    bind:edges
-    {nodeTypes}
-    fitView
-    panOnDrag={true}
-    zoomOnPinch={true}
-    nodesDraggable={!readonly}
-    nodesConnectable={!readonly}
-    elementsSelectable={true}
-    deleteKeyCode={readonly ? null : ["Backspace", "Delete"]}
-    onnodeclick={({ node }) => {
-      selectedEdge = null;
-      onselect(node.id);
-    }}
-    onedgeclick={({ edge }) => {
-      if (!readonly) {
-        selectedEdge = edge;
-      }
-    }}
-    onpaneclick={() => {
-      selectedEdge = null;
-      onselect(null);
-    }}
-    {onconnect}
-    {ondelete}
-    onnodedragstop={ondragstop}
-  >
-    <Background gap={20} size={1} />
-    <Controls showLock={!readonly} />
-    <MiniMap class="hidden md:block" />
-  </SvelteFlow>
+  {#key fitTrigger}
+    <SvelteFlow
+      bind:nodes
+      bind:edges
+      {nodeTypes}
+      fitView
+      panOnDrag={true}
+      zoomOnPinch={true}
+      nodesDraggable={!readonly}
+      nodesConnectable={!readonly}
+      elementsSelectable={true}
+      deleteKeyCode={readonly ? null : ["Backspace", "Delete"]}
+      onnodeclick={({ node }) => {
+        selectedEdge = null;
+        onselect(node.id);
+      }}
+      onedgeclick={({ edge }) => {
+        if (!readonly) {
+          selectedEdge = edge;
+        }
+      }}
+      onpaneclick={() => {
+        selectedEdge = null;
+        onselect(null);
+      }}
+      {onconnect}
+      ondelete={handleFlowDelete}
+      onnodedragstop={ondragstop}
+    >
+      <Background gap={20} size={1} />
+      <Controls showLock={!readonly} />
+      <MiniMap class="hidden md:block" />
+    </SvelteFlow>
+  {/key}
 
   {#if !readonly && selectedEdge}
     <div class="border-border bg-card absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 shadow-md">

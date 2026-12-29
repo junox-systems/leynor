@@ -9,20 +9,31 @@
     errors = [],
     onupdate = () => {},
     onrename = () => {},
+    onduplicate = null,
     ondelete = () => {},
     onclose = null,
   } = $props();
 
   let draftStepKey = $state("");
   let renameError = $state("");
+  let draftJsonByKey = $state({});
   let jsonConfigErrors = $state({});
   let newBindingVar = $state("");
   let newBindingExpr = $state("input.x");
 
   $effect(() => {
-    draftStepKey = node?.step_key ?? "";
+    const stepKey = node?.step_key;
+    draftStepKey = stepKey ?? "";
     renameError = "";
     jsonConfigErrors = {};
+    const nextDrafts = {};
+    for (const [k, prop] of Object.entries(block?.config_schema?.properties ?? {})) {
+      if (prop.type === "object" || prop.type === "array") {
+        const val = node?.config?.[k];
+        nextDrafts[k] = typeof val === "string" ? val : JSON.stringify(val ?? (prop.type === "array" ? [] : {}), null, 2);
+      }
+    }
+    draftJsonByKey = nextDrafts;
   });
 
   const ancestors = $derived(node ? validAncestors(node.step_key, graph) : []);
@@ -124,6 +135,17 @@
       <p class="text-muted-foreground text-xs">{block?.category ?? "block"} · {node.kind}</p>
     </div>
     <div class="flex shrink-0 items-center gap-1">
+      {#if onduplicate}
+        <button
+          type="button"
+          class="btn"
+          data-variant="outline"
+          data-size="sm"
+          onclick={() => onduplicate(node.step_key)}
+        >
+          Duplicate
+        </button>
+      {/if}
       <button
         type="button"
         class="btn text-destructive"
@@ -262,10 +284,12 @@
               id={`cfg-${key}`}
               class="textarea font-mono text-base sm:text-xs"
               rows="4"
-              value={typeof val === "string" ? val : JSON.stringify(val ?? (prop.type === "array" ? [] : {}), null, 2)}
+              value={draftJsonByKey[key] ?? ""}
               oninput={(e) => {
+                const raw = e.currentTarget.value;
+                draftJsonByKey = { ...draftJsonByKey, [key]: raw };
                 try {
-                  const parsed = JSON.parse(e.currentTarget.value);
+                  const parsed = JSON.parse(raw);
                   const nextErrs = { ...jsonConfigErrors };
                   delete nextErrs[key];
                   jsonConfigErrors = nextErrs;

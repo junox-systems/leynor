@@ -1,5 +1,6 @@
 <script>
   import { Handle, Position } from "@xyflow/svelte";
+  import { statusBadgeVariant } from "../../workflows/graph.js";
 
   let { data, selected = false } = $props();
 
@@ -9,13 +10,7 @@
   const errors = $derived(data?.errors ?? []);
   const bindingCount = $derived(data?.bindingCount ?? 0);
 
-  const statusVariant = $derived.by(() => {
-    const s = stepState?.status;
-    if (s === "failed" || s === "cancelled") return "destructive";
-    if (s === "succeeded") return "primary";
-    if (s === "waiting_human" || s === "running") return "secondary";
-    return "outline";
-  });
+  const statusVariant = $derived(statusBadgeVariant(stepState?.status));
 
   const configPreview = $derived.by(() => {
     const cfg = node?.config ?? {};

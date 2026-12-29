@@ -45,5 +45,10 @@ def run_monitor_payload(run: WorkflowRun, *, can_manage: bool) -> dict[str, Any]
             "cancel": reverse("api-workflow-run-cancel", kwargs={"run_id": run.id}),
             "resume": resume_urls,
             "index": reverse("workflows"),
+            "edit": (
+                reverse("workflow_edit", kwargs={"slug": run.workflow.slug})
+                if run.workflow_id and can_manage
+                else None
+            ),
         },
     }
