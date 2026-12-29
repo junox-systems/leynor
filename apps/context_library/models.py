@@ -34,7 +34,7 @@ def normalize_tags(raw) -> list[str]:
 def chunk_tags_str(lib_tags, source_tags) -> str:
     """Space-joined union of library + source tags for ParadeDB indexing."""
     merged = sorted(set(lib_tags or ()) | set(source_tags or ()))
-    return " ".join(merged)[:500]
+    return " ".join(merged)
 
 
 def _context_upload_path(instance, filename: str) -> str:
@@ -155,7 +155,7 @@ class ContextChunk(BaseModel):
     source = models.ForeignKey(
         ContextSource, on_delete=models.CASCADE, related_name="chunks"
     )
-    tags = models.CharField(max_length=500, blank=True)
+    tags = models.TextField(blank=True)
     brand_id = models.UUIDField(null=True, blank=True)
     campaign_id = models.UUIDField(null=True, blank=True)
     chunk_index = models.PositiveIntegerField()
@@ -184,7 +184,7 @@ class ContextChunk(BaseModel):
                             {"stemmer": "english", "stopwords_language": "english"}
                         )
                     },
-                    "tags": {"tokenizer": Tokenizer.unicode_words()},
+                    "tags": {"tokenizer": Tokenizer.whitespace()},
                     "organization_id": {},
                     "library_id": {},
                     "brand_id": {},

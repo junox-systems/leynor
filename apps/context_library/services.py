@@ -126,9 +126,11 @@ def validate_uploaded_file(uploaded) -> None:
 
 
 def _filter_by_tag(qs, tag: str):
+    if not tag or not str(tag).strip():
+        return qs
     clean = normalize_tags(tag)
     if not clean:
-        return qs
+        return qs.none()
     target = clean[0]
     if connection.vendor == "postgresql":
         return qs.filter(tags__contains=[target])
@@ -314,15 +316,21 @@ def _scope_queryset(
     exclude_ids=(),
 ):
     qs = ContextChunk.objects.filter(organization_id=organization.pk)
+    has_raw_tags = (
+        bool(tags.strip())
+        if isinstance(tags, str)
+        else bool(tags and any(str(t).strip() for t in tags))
+    )
     clean_tags = normalize_tags(tags)
+    if has_raw_tags and not clean_tags:
+        return qs.none()
     if clean_tags:
         if connection.vendor == "postgresql":
             qs = qs.filter(tags=ParadeDB(MatchAny(" ".join(clean_tags))))
         else:
-            tag_q = Q()
-            for t in clean_tags:
-                tag_q |= Q(tags__icontains=t)
-            qs = qs.filter(tag_q)
+            wanted = set(clean_tags)
+            ids = [c.pk for c in qs.only("pk", "tags") if wanted & set(c.tags.split())]
+            qs = qs.filter(pk__in=ids)
     if brand is not None:
         qs = qs.filter(Q(brand_id=brand.pk) | Q(brand_id__isnull=True))
     else:

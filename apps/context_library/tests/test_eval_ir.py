@@ -302,7 +302,7 @@ def test_tag_filtering_in_retrieve_isolates_matching_chunks():
         organization=org,
         library=lib,
         source=src,
-        tags="voice",
+        tags="brand-voice",
         chunk_index=0,
         heading="Voice",
         content="Carousel benchmarks show saves double when slide two teaches a framework.",
@@ -325,9 +325,13 @@ def test_tag_filtering_in_retrieve_isolates_matching_chunks():
     assert {c.pk for c in all_pack.chunks} == {c0.pk, c1.pk}
 
     voice_pack = retrieve(
-        "benchmarks", organization=org, tags=["voice"], expand_neighbors=False, caller="eval.tags"
+        "benchmarks", organization=org, tags=["brand-voice"], expand_neighbors=False, caller="eval.tags"
     )
     assert [c.pk for c in voice_pack.chunks] == [c0.pk]
+
+    # Hyphenated tag must not match partial token "brand", and invalid "!!!" must return empty.
+    assert retrieve("benchmarks", organization=org, tags=["brand"], expand_neighbors=False).chunks == []
+    assert retrieve("benchmarks", organization=org, tags=["!!!"], expand_neighbors=False).chunks == []
 
     pricing_pack = retrieve(
         "benchmarks", organization=org, tags=["pricing"], expand_neighbors=False, caller="eval.tags"
