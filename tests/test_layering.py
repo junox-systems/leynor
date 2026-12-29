@@ -6,7 +6,7 @@ from pathlib import Path
 APPS = Path(__file__).resolve().parents[1] / "apps"
 
 CHANNELS = ("instagram", "tiktok", "twitter", "linkedin")
-ENGINES = ("text", "image", "video")
+ENGINES = ("text", "image", "video", "sandbox")
 CONTAINERS = ("projects", "campaigns", "brands")
 LAYERS = ("context_library", "intelligence", "creation", "distribution")
 CONFIG = ("ai",)
@@ -30,6 +30,7 @@ ALLOWED = {
     "text": set(),
     "image": set(),
     "video": set(),
+    "sandbox": set(),
     "runs": set(),
     # Model configuration: rows and builders, no channel and no engine.
     "ai": set(),

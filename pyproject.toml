@@ -50,6 +50,7 @@ dependencies = [
     "cryptography>=48.0.0",
     "xberg>=1.5.5",
     "magika>=1.0.3",
+    "pydantic-monty>=1.7.0",
 ]
 
 # Heavy media dependencies. The web image runs `uv sync` without this extra;

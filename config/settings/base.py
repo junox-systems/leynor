@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "apps.linkedin",
     "apps.runs",
     "apps.text",
+    "apps.sandbox",
     "apps.ai",
     "apps.image",
     "apps.video",
