@@ -54,7 +54,7 @@ class ValidationTests(TestCase):
 
     def test_a_provider_that_takes_no_url_refuses_one(self):
         with pytest.raises(ValidationError, match="does not take a URL"):
-            Provider(name="x", kind="openrouter", base_url="https://example.com").full_clean()
+            Provider(name="x", kind="azure", base_url="https://example.com").full_clean()
 
     def test_anthropic_takes_a_url_for_compatible_gateways(self):
         Provider(name="Go MiniMax", kind="anthropic", base_url="https://opencode.ai/zen/go").full_clean()
