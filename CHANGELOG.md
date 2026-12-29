@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.4.0](https://github.com/junox-systems/leynor/compare/v0.3.0...v0.4.0) (2026-12-29)
+
+
+### Features
+
+* **api,context_library:** add service facade, Bearer keys, and REST API ([fda003d](https://github.com/junox-systems/leynor/commit/fda003d0acd2199bfd74acd7e14593a961bf6ec6))
+* **context_library:** add both role, RM3 PRF, atomic claim, and reaper ([d3726eb](https://github.com/junox-systems/leynor/commit/d3726ebf5b78c3e5afd7850649b5588b051b772d))
+* **context_library:** add delete library UI and sync uv.lock ([04a777a](https://github.com/junox-systems/leynor/commit/04a777ae4d003d943ad9e7598b8319ff7b57ff45))
+* **context_library:** add multi-file uploader page and clean library UI ([36a176c](https://github.com/junox-systems/leynor/commit/36a176c1a8a751c4139f356ba1a2c0bba480c772))
+* **context_library:** add small heading-split chunks, chunk_type, RAKE, stemmer index ([3031948](https://github.com/junox-systems/leynor/commit/30319488d4002ab1e8cda42b62bc1fb3809e0fff))
+* **context_library:** add source ingestion FSM and async django-q2 task ([c838ed1](https://github.com/junox-systems/leynor/commit/c838ed18022257a17901d69b1b612d5c578f3270))
+* **context_library:** upgrade retrieval, logging, UI, and IR evals ([8c8ecfe](https://github.com/junox-systems/leynor/commit/8c8ecfe1f9411831d16d915c5d953b1f7fa30061))
+* **orgs:** add API key issue and revoke UI on org detail ([c384484](https://github.com/junox-systems/leynor/commit/c384484007cd1a3ca35d52d86b43dc5351a7afb1))
+
+
+### Bug Fixes
+
+* **context_library:** align retry backoff, Magika text check, and UI ([59d70bb](https://github.com/junox-systems/leynor/commit/59d70bbf19f3010da27a40cdbbe19f45732409db))
+* **context_library:** enforce RBAC checks on views ([b7b62b4](https://github.com/junox-systems/leynor/commit/b7b62b4c72fd6d5a4810a4c5f75d604aaab6e4f5))
+* **context_library:** fix RM3 fallback and neighbor exclusions ([6d1933f](https://github.com/junox-systems/leynor/commit/6d1933ffa0bc6e19101f1123f730e34cb88f278d))
+* **context_library:** harden uploads and paginate UI ([e86918a](https://github.com/junox-systems/leynor/commit/e86918aa0a563856bd234bfa708ab1892a17af20))
+* **context_library:** harden ZIP check, worker lock, and error leakage ([0218ee4](https://github.com/junox-systems/leynor/commit/0218ee46038de0133ecfe36830c3b0c6a252f003))
+* **context_library:** lock topic rebuild, cap attempts, guard RM3 ([03fba1a](https://github.com/junox-systems/leynor/commit/03fba1ac29f4242ae7ba35ff633dc79243b2749e))
+* **context_library:** pass CSRF token and accept list ([8448306](https://github.com/junox-systems/leynor/commit/8448306ea5295af144ab2d1d04551a946c0a2271))
+* **context_library:** reset retry attempts and validate uploads ([e1e1bc5](https://github.com/junox-systems/leynor/commit/e1e1bc51d7bd9c9e40d7933120f12d6c6e22cdd0))
+* **context_library:** schedule maintenance and use full RM3 TF ([8084e24](https://github.com/junox-systems/leynor/commit/8084e24b9644e61bb233ee2e19c482083a72c16f))
+* **context_library:** use whitespace tag tokenizer and exact tag matching ([5e91967](https://github.com/junox-systems/leynor/commit/5e91967a1ab5741bd7b0201dfecc1108f33e279e))
+* **orgs:** pass Role queryset to ApiKeyForm and add API key UI tests ([c0bf95b](https://github.com/junox-systems/leynor/commit/c0bf95b3cf918dc9128e39a280904369af1bd7a1))
+* **security:** gate OpenAPI, set no-store on keys, add TTL and case-insensitive Bearer ([f3e001d](https://github.com/junox-systems/leynor/commit/f3e001d076d0f679d623ca699d342097b4e18b21))
+* **smoke:** expect 302 staff redirect on /docs/openapi.json ([bd764d0](https://github.com/junox-systems/leynor/commit/bd764d0a59307f27dd58570472973fa67f5def9c))
+
+
+### Documentation
+
+* **context_library:** add architecture, FSM, and API reference ([f6a646c](https://github.com/junox-systems/leynor/commit/f6a646c9523ba12ecba54bc7be878c1f8c8e5575))
+
 ## [0.3.0](https://github.com/junox-systems/leynor/compare/v0.2.0...v0.3.0) (2026-12-17)
 
 
