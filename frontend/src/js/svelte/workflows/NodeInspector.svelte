@@ -188,7 +188,7 @@
           <button
             type="button"
             class="btn"
-            data-variant={active ? "default" : "outline"}
+            data-variant={active ? "primary" : "outline"}
             data-size="sm"
             onclick={() => toggleDependency(anc.step_key)}
           >

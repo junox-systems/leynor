@@ -208,7 +208,7 @@
     <button
       type="button"
       class="btn flex-1"
-      data-variant={mobileTab === "steps" ? "default" : "outline"}
+      data-variant={mobileTab === "steps" ? "primary" : "outline"}
       data-size="sm"
       onclick={() => {
         mobileTab = "steps";
@@ -219,7 +219,7 @@
     <button
       type="button"
       class="btn flex-1"
-      data-variant={mobileTab === "graph" ? "default" : "outline"}
+      data-variant={mobileTab === "graph" ? "primary" : "outline"}
       data-size="sm"
       onclick={() => {
         mobileTab = "graph";
@@ -333,7 +333,22 @@
                 </div>
               </div>
             {:else if Object.keys(selectedStep.output ?? {}).length}
-              <pre class="bg-muted overflow-x-auto rounded-md p-3 text-xs">{JSON.stringify(selectedStep.output, null, 2)}</pre>
+              {#if selectedStep.output?.stdout}
+                <div>
+                  <div class="mb-1 text-xs font-semibold">Stdout</div>
+                  <pre class="bg-muted overflow-x-auto rounded-md p-2.5 font-mono text-xs">{selectedStep.output.stdout}</pre>
+                </div>
+              {/if}
+              {#if selectedStep.output?.stderr}
+                <div>
+                  <div class="mb-1 text-xs font-semibold text-destructive">Stderr</div>
+                  <pre class="bg-muted text-destructive overflow-x-auto rounded-md p-2.5 font-mono text-xs">{selectedStep.output.stderr}</pre>
+                </div>
+              {/if}
+              <div>
+                <div class="mb-1 text-xs font-semibold">Step Output</div>
+                <pre class="bg-muted overflow-x-auto rounded-md p-3 text-xs">{JSON.stringify(selectedStep.output, null, 2)}</pre>
+              </div>
             {:else}
               <p class="text-muted-foreground text-xs">No step output yet.</p>
             {/if}

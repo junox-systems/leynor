@@ -11,6 +11,7 @@
     onselect = () => {},
     onconnect = () => {},
     ondelete = () => {},
+    oninsertedge = null,
     ondragstop = () => {},
   } = $props();
 
@@ -53,8 +54,22 @@
   </SvelteFlow>
 
   {#if !readonly && selectedEdge}
-    <div class="border-border bg-card absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1.5 shadow-md">
+    <div class="border-border bg-card absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 shadow-md">
       <span class="font-mono text-xs">{selectedEdge.source} → {selectedEdge.target}</span>
+      {#if oninsertedge}
+        <button
+          type="button"
+          class="btn"
+          data-variant="outline"
+          data-size="sm"
+          onclick={() => {
+            oninsertedge(selectedEdge);
+            selectedEdge = null;
+          }}
+        >
+          + Insert
+        </button>
+      {/if}
       <button
         type="button"
         class="btn text-destructive"

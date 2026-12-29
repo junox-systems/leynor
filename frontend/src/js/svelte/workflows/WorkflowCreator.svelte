@@ -61,6 +61,7 @@
   let showJsonDrawer = $state(false);
   let showChat = $state(true);
   let showBlockSheet = $state(false);
+  let pendingEdgeSplit = $state(null);
   let showRunModal = $state(false);
   let runInputsText = $state("{}");
 
@@ -96,10 +97,12 @@
   }
 
   $effect(() => {
-    // Only update selection + validation badges in-place when graph structure hasn't changed.
+    // Only update selection + validation badges in-place; untrack flowNodes to avoid effect loop.
     const stepErrs = validation.stepErrors;
     const sel = selectedStepKey;
-    flowNodes = flowNodes.map((fn) => ({
+    const current = untrack(() => flowNodes);
+    if (!current.length) return;
+    flowNodes = current.map((fn) => ({
       ...fn,
       selected: fn.id === sel,
       data: {
@@ -184,18 +187,46 @@
     errorMsg = "";
     const nodes = [...(graph.nodes ?? [])];
     const stepKey = nextStepKey(block.kind, nodes);
-    const parentKey =
-      selectedStepKey && nodes.some((n) => n.step_key === selectedStepKey)
-        ? selectedStepKey
-        : nodes.length
-          ? nodes[nodes.length - 1].step_key
-          : null;
     const defaultConfig =
       block.kind === "sandbox"
         ? { code: "workflow_input" }
         : block.kind === "human_gate"
           ? { prompt: "Approve to continue?", require_note: false }
           : {};
+
+    if (pendingEdgeSplit) {
+      const { source, target } = pendingEdgeSplit;
+      const newNode = {
+        step_key: stepKey,
+        kind: block.kind,
+        label: block.label,
+        depends_on: [source],
+        config: defaultConfig,
+        input_bindings: {},
+        max_attempts: 3,
+        timeout_s: 120,
+      };
+      const updatedNodes = nodes.map((n) =>
+        n.step_key === target
+          ? {
+              ...n,
+              depends_on: [...new Set((n.depends_on ?? []).filter((d) => d !== source).concat(stepKey))],
+            }
+          : n,
+      );
+      pendingEdgeSplit = null;
+      applyGraph({ ...graph, nodes: [...updatedNodes, newNode] }, { resetPositions: true });
+      selectedStepKey = stepKey;
+      showBlockSheet = false;
+      return;
+    }
+
+    const parentKey =
+      selectedStepKey && nodes.some((n) => n.step_key === selectedStepKey)
+        ? selectedStepKey
+        : nodes.length
+          ? nodes[nodes.length - 1].step_key
+          : null;
     const newNode = {
       step_key: stepKey,
       kind: block.kind,
@@ -619,7 +650,7 @@
       <button
         type="button"
         class="btn flex-1"
-        data-variant={mobileTab === id ? "default" : "ghost"}
+        data-variant={mobileTab === id ? "primary" : "ghost"}
         data-size="sm"
         onclick={() => {
           mobileTab = id;
@@ -717,6 +748,10 @@
         }}
         onconnect={handleConnect}
         ondelete={handleFlowDelete}
+        oninsertedge={(edge) => {
+          pendingEdgeSplit = edge;
+          showBlockSheet = true;
+        }}
         ondragstop={handleNodeDragStop}
       />
 
@@ -893,13 +928,15 @@
   </div>
 {/if}
 
-<!-- Mobile Bottom Sheet: Add Block -->
+<!-- Add Block Sheet (Mobile + Edge Insert) -->
 {#if showBlockSheet}
-  <div class="fixed inset-0 z-40 bg-black/40 lg:hidden" role="presentation" onclick={() => (showBlockSheet = false)}></div>
-  <div class="border-border bg-card fixed inset-x-0 bottom-0 z-50 max-h-[75dvh] space-y-3 overflow-y-auto rounded-t-xl border-t p-4 shadow-xl lg:hidden">
+  <div class="fixed inset-0 z-40 bg-black/40" role="presentation" onclick={() => { showBlockSheet = false; pendingEdgeSplit = null; }}></div>
+  <div class="border-border bg-card fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[75dvh] max-w-lg space-y-3 overflow-y-auto rounded-t-xl border-t p-4 shadow-xl">
     <div class="flex items-center justify-between">
-      <h3 class="text-sm font-semibold">Add Block</h3>
-      <button type="button" class="btn" data-variant="ghost" data-size="sm" onclick={() => (showBlockSheet = false)}>
+      <h3 class="text-sm font-semibold">
+        {pendingEdgeSplit ? `Insert between ${pendingEdgeSplit.source} → ${pendingEdgeSplit.target}` : "Add Block"}
+      </h3>
+      <button type="button" class="btn" data-variant="ghost" data-size="sm" onclick={() => { showBlockSheet = false; pendingEdgeSplit = null; }}>
         Close
       </button>
     </div>
