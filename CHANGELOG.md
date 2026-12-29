@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.5.0](https://github.com/junox-systems/leynor/compare/v0.4.0...v0.5.0) (2026-12-29)
+
+
+### Features
+
+* **api:** add DMR endpoints for Blocks, Workflows, AI chat, and runs ([02a7d49](https://github.com/junox-systems/leynor/commit/02a7d496d918d896fcdce34c8cfb85b4774d3f8f))
+* **sandbox:** add sandbox engine with MontyBackend ([d01f996](https://github.com/junox-systems/leynor/commit/d01f996a612c5deb07c9e509b4473d9f13302554))
+* **workflows:** add Blocks, saved Workflows, AI creator, and DAG engine ([ec04bc0](https://github.com/junox-systems/leynor/commit/ec04bc08976c8b2abbe2a2d3433dd01c14ab3398))
+* **workflows:** add redo/coalescing, node duplicate, fitView, dialog a11y, and waiting_human polling ([02f456f](https://github.com/junox-systems/leynor/commit/02f456f4ec75cca546810b8af03b9bed3ce1949d))
+* **workflows:** add studio creator, schema inspector, and DAG run monitor ([0c2e11a](https://github.com/junox-systems/leynor/commit/0c2e11a1518c49c28794f7d9815631846aafd94f))
+* **workflows:** add Workflow Creator and Run Monitor UI ([2239960](https://github.com/junox-systems/leynor/commit/223996036395d7e05a3a88d748493f85adcc30c7))
+* **workflows:** add xyflow DAG canvas, graph adapter, and full-bleed creator shell ([4758699](https://github.com/junox-systems/leynor/commit/475869903e042bf63cc2841fbee92116c070faf3))
+* **workflows:** dispatch Basecoat toasts for save, AI chat, and run actions ([f6f5f4a](https://github.com/junox-systems/leynor/commit/f6f5f4a974af005f454e8d28b8f88b14168b85dd))
+* **workflows:** polish canvas sync, touch disconnect, schema controls, and monitor UX ([d8d99da](https://github.com/junox-systems/leynor/commit/d8d99da21e6dcca0565dfe6893dd08c207df5e54))
+
+
+### Bug Fixes
+
+* **sandbox:** enforce wall timeout, finite limits, and pool reuse ([baea6f3](https://github.com/junox-systems/leynor/commit/baea6f390c5e71b16ffc8ad567686e8921049c94))
+* **workflows:** drop unsupported content_type arg on ArtifactStore.put ([73ac338](https://github.com/junox-systems/leynor/commit/73ac3380ff97118b7780b56e1969751722c66549))
+* **workflows:** fix effect loop, add edge insertion, node previews, and logs ([4f82c02](https://github.com/junox-systems/leynor/commit/4f82c023e42dca87b345a7e37e164015859058a0))
+* **workflows:** guard canvas cycles, JSON node shape, NaN limits, and poll races ([844b71a](https://github.com/junox-systems/leynor/commit/844b71ae8c2b78c4fb4c780eaedf642e263d53e0))
+* **workflows:** guard concurrent saveWorkflow and Cmd+D inside inputs ([ba40a79](https://github.com/junox-systems/leynor/commit/ba40a79e087fe5c817d45d23729cf0f84ea820d9))
+* **workflows:** harden chat/save bounds, idempotency race, and loop cleanup ([a6a5251](https://github.com/junox-systems/leynor/commit/a6a52512ad29d85694b5585a0d33cffd2f4333cb))
+* **workflows:** reject placeholder AI replies and clarify prompt ([93159f9](https://github.com/junox-systems/leynor/commit/93159f93f7ac1ee9e0d83582e7315ec57c2df9f3))
+* **workflows:** resolve Trail of Bits audit findings across creator, inspector, and monitor ([52815a4](https://github.com/junox-systems/leynor/commit/52815a44632b62c294c924aee7af92ef115d95bb))
+* **workflows:** sanitize suggested_name/description and gate on graph ([22d8eb7](https://github.com/junox-systems/leynor/commit/22d8eb7480dfc39fc852fa70c067d24d049114ea))
+* **workflows:** strip control tags, draft by default, and auto-scroll chat ([4f1986e](https://github.com/junox-systems/leynor/commit/4f1986e59690bdd0d047c3d0cd1779ffbcdb7a92))
+* **workflows:** unpack llm tuple in AI chat and use workflow sidebar icon ([363b4b5](https://github.com/junox-systems/leynor/commit/363b4b57ecef6e14a6b12d99e6bbc6282cd7175a))
+
 ## [0.4.0](https://github.com/junox-systems/leynor/compare/v0.3.0...v0.4.0) (2026-12-29)
 
 
