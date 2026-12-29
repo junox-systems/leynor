@@ -1,18 +1,228 @@
-"""ParadeDB BM25 retrieval returning a bounded ContextPack."""
+"""ContextLibrary service facade: library/source lifecycle, upload validation, and BM25 retrieval."""
 
 from __future__ import annotations
 
+import codecs
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 import logging
+from pathlib import Path
 import re
+import zipfile
 
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Count, Q, Sum
+from django.db.models.functions import Coalesce
+from django_q.tasks import async_task
+from magika import Magika
 from paradedb import Boost, MatchAll, MatchAny, ParadeDB, Phrase, Score
 
-from .models import ContextChunk, ContextRole, RetrievalLog
+from .models import ContextChunk, ContextLibrary, ContextRole, ContextSource, RetrievalLog, SourceStatus
 
 logger = logging.getLogger(__name__)
+
+MAX_UPLOAD_FILES = 10
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+MAX_ZIP_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
+MAX_ZIP_ENTRIES = 10_000
+ALLOWED_UPLOAD_EXTENSIONS = frozenset({".pdf", ".epub", ".docx", ".md", ".markdown", ".txt"})
+_MAGIKA_BINARY_LABELS = {
+    ".pdf": frozenset({"pdf"}),
+    ".docx": frozenset({"docx", "zip"}),
+    ".epub": frozenset({"epub", "zip"}),
+}
+_MAGIKA_TEXT_DENY_LABELS = frozenset(
+    {"html", "svg", "xml", "xhtml", "javascript", "typescript", "php", "asp", "jsp"}
+)
+
+
+class SourceValidationError(ValueError):
+    """Raised when an uploaded or text source fails validation."""
+
+
+@lru_cache(maxsize=1)
+def _magika() -> Magika:
+    return Magika()
+
+
+def validate_uploaded_file(uploaded) -> None:
+    """Validate size, extension, deterministic structure, and Magika content type."""
+    if uploaded is None:
+        raise SourceValidationError("No file provided.")
+    if uploaded.size == 0:
+        raise SourceValidationError("File is empty.")
+    if uploaded.size > MAX_UPLOAD_BYTES:
+        raise SourceValidationError("File exceeds 100 MB limit.")
+    ext = Path(uploaded.name).suffix.lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        allowed = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
+        raise SourceValidationError(f"Unsupported file type. Allowed: {allowed}.")
+
+    try:
+        uploaded.seek(0)
+        if ext == ".pdf":
+            if uploaded.read(5) != b"%PDF-":
+                raise SourceValidationError("Invalid PDF file.")
+        elif ext in {".docx", ".epub"}:
+            try:
+                with zipfile.ZipFile(uploaded) as zf:
+                    infos = zf.infolist()
+                    if len(infos) > MAX_ZIP_ENTRIES:
+                        raise SourceValidationError("Archive has too many entries.")
+                    if sum(i.file_size for i in infos) > MAX_ZIP_UNCOMPRESSED_BYTES:
+                        raise SourceValidationError("Archive uncompressed size exceeds limit.")
+                    names = set(zf.namelist())
+                    if ext == ".docx" and "word/document.xml" not in names:
+                        raise SourceValidationError("Invalid DOCX file.")
+                    if ext == ".epub" and "META-INF/container.xml" not in names and "mimetype" not in names:
+                        raise SourceValidationError("Invalid EPUB file.")
+            except (zipfile.BadZipFile, OSError):
+                raise SourceValidationError(f"Invalid {ext.lstrip('.').upper()} archive.") from None
+        else:
+            decoder = codecs.getincrementaldecoder("utf-8")()
+            while chunk := uploaded.read(1024 * 1024):
+                if b"\x00" in chunk:
+                    raise SourceValidationError("Text file contains binary NUL bytes.")
+                try:
+                    decoder.decode(chunk, False)
+                except UnicodeDecodeError:
+                    raise SourceValidationError("Text file must be valid UTF-8.") from None
+            try:
+                decoder.decode(b"", True)
+            except UnicodeDecodeError:
+                raise SourceValidationError("Text file must be valid UTF-8.") from None
+
+        stream = getattr(uploaded, "file", uploaded)
+        stream.seek(0)
+        result = _magika().identify_stream(stream)
+        if not result.ok:
+            raise SourceValidationError(f"File content (unknown) does not match {ext} extension.")
+        if ext in _MAGIKA_BINARY_LABELS:
+            if result.output.label not in _MAGIKA_BINARY_LABELS[ext]:
+                raise SourceValidationError(
+                    f"File content ({result.output.label}) does not match {ext} extension."
+                )
+        elif not result.output.is_text or result.output.label in _MAGIKA_TEXT_DENY_LABELS:
+            raise SourceValidationError(
+                f"File content ({result.output.label}) does not match {ext} extension."
+            )
+    finally:
+        uploaded.seek(0)
+
+
+def list_libraries(organization, *, role: str = ""):
+    """Return org-scoped libraries annotated with source_count and chunk_count."""
+    qs = (
+        ContextLibrary.objects.for_org(organization)
+        .select_related("brand", "campaign")
+        .annotate(
+            source_count=Count("sources"),
+            chunk_count=Coalesce(Sum("sources__chunk_count"), 0),
+        )
+    )
+    if role in ContextRole.values:
+        qs = qs.filter(role=role)
+    return qs
+
+
+def create_library(
+    organization,
+    *,
+    name: str,
+    role: str = ContextRole.CONTENT,
+    brand=None,
+    campaign=None,
+    description: str = "",
+) -> ContextLibrary:
+    """Create and validate a ContextLibrary for `organization`."""
+    lib = ContextLibrary(
+        organization=organization,
+        name=name,
+        role=role,
+        brand=brand,
+        campaign=campaign,
+        description=description,
+    )
+    lib.full_clean()
+    lib.save()
+    return lib
+
+
+def delete_library(library: ContextLibrary) -> str:
+    """Delete `library` and remove its stored source files after commit."""
+    files = [(src.file.storage, src.file.name) for src in library.sources.exclude(file="") if src.file]
+    name = library.name
+    with transaction.atomic():
+        library.delete()
+        transaction.on_commit(lambda: [storage.delete(key) for storage, key in files])
+    return name
+
+
+def add_file_source(library: ContextLibrary, uploaded) -> ContextSource:
+    """Validate an uploaded file, create a pending ContextSource, and queue ingestion."""
+    validate_uploaded_file(uploaded)
+    stem = Path(uploaded.name).stem.replace("-", " ").replace("_", " ").strip()
+    title = stem[:160] or "Untitled source"
+    source = ContextSource.objects.create(
+        library=library,
+        title=title,
+        file=uploaded,
+        status=SourceStatus.PENDING,
+    )
+    async_task("apps.context_library.tasks.ingest_source_task", str(source.pk))
+    return source
+
+
+def add_text_source(library: ContextLibrary, *, title: str, body: str) -> ContextSource:
+    """Validate and queue a raw text/markdown ContextSource for ingestion."""
+    clean_title = title.strip()[:160]
+    clean_body = body.strip()
+    if not clean_title:
+        raise SourceValidationError("Title is required.")
+    if not clean_body:
+        raise SourceValidationError("Body is required.")
+    source = ContextSource.objects.create(
+        library=library,
+        title=clean_title,
+        body=clean_body,
+        status=SourceStatus.PENDING,
+    )
+    async_task("apps.context_library.tasks.ingest_source_task", str(source.pk))
+    return source
+
+
+def retry_source(source: ContextSource) -> bool:
+    """Reset a non-processing source and re-queue ingestion. Returns False if already processing."""
+    if source.status == SourceStatus.PROCESSING:
+        return False
+    source.status = SourceStatus.PENDING
+    source.error_message = ""
+    source.attempts = 0
+    source.processing_started_at = None
+    source.save(
+        update_fields=[
+            "status",
+            "error_message",
+            "attempts",
+            "processing_started_at",
+            "updated_at",
+        ]
+    )
+    async_task("apps.context_library.tasks.ingest_source_task", str(source.pk))
+    return True
+
+
+def delete_source(source: ContextSource) -> str:
+    """Delete `source` and remove its stored file after commit."""
+    title = source.title
+    file_ref = (source.file.storage, source.file.name) if source.file else None
+    with transaction.atomic():
+        source.delete()
+        if file_ref is not None:
+            storage, key = file_ref
+            transaction.on_commit(lambda: storage.delete(key))
+    return title
 
 
 @dataclass

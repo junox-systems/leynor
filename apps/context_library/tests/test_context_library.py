@@ -317,7 +317,7 @@ def test_source_retry_resets_attempts_and_skips_processing(client, ctx_env, monk
 
     queued = []
     monkeypatch.setattr(
-        "apps.context_library.views.async_task",
+        "apps.context_library.services.async_task",
         lambda *args, **kwargs: queued.append(args),
     )
     running = ContextSource.objects.create(
@@ -416,7 +416,7 @@ def test_context_library_rbac_member_and_admin_denied_mutations(client, ctx_env)
 
 @pytest.mark.django_db
 def test_source_upload_magic_bytes_and_safe_path(client, ctx_env, monkeypatch):
-    monkeypatch.setattr("apps.context_library.views.async_task", lambda *a, **kw: None)
+    monkeypatch.setattr("apps.context_library.services.async_task", lambda *a, **kw: None)
     client.force_login(ctx_env["user"])
     lib = ContextLibrary.objects.create(
         organization=ctx_env["org"], name="Hardened", role=ContextRole.CONTENT

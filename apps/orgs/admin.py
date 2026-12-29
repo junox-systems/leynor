@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import OWNER, Invitation, Membership, Organization, Role
+from .models import OWNER, Invitation, Membership, OrgApiKey, Organization, Role
 
 
 class MembershipInline(admin.TabularInline):
@@ -41,3 +41,16 @@ class InvitationAdmin(admin.ModelAdmin):
     list_display = ("email", "organization", "invited_by", "created_at")
     search_fields = ("email", "organization__name")
     exclude = ("token",)
+
+
+@admin.register(OrgApiKey)
+class OrgApiKeyAdmin(admin.ModelAdmin):
+    list_display = ("name", "prefix", "organization", "role", "last_used_at", "revoked_at")
+    list_filter = ("organization", "role")
+    search_fields = ("name", "prefix", "organization__name")
+    exclude = ("key_hash",)
+    readonly_fields = ("prefix", "last_used_at", "created_at", "updated_at")
+
+    def has_add_permission(self, request):
+        # Keys must be issued via OrgApiKey.issue() so raw token is hashed once.
+        return False

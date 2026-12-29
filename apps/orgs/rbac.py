@@ -280,6 +280,23 @@ def create_session(request, membership, active_roles=None):
     return _store(request, membership, authorized - wanted)
 
 
+@dataclass
+class _ApiKeySubject:
+    organization: Organization
+
+
+def activate_api_key(request, api_key):
+    """Bind an org-scoped RBAC session onto `request` for a Bearer API key."""
+    active = _juniors([api_key.role_id])
+    roles = list(Role.objects.filter(pk__in=active))
+    request._rbac_session = Session(
+        _ApiKeySubject(organization=api_key.organization),
+        roles,
+        _permissions_of(active),
+    )
+    return request._rbac_session
+
+
 def delete_session(request):
     """DeleteSession. Logging out also ends it, because logout flushes the Django session."""
     request.session.pop(SESSION_KEY, None)

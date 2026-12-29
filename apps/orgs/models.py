@@ -23,6 +23,7 @@ apps/orgs/rbac.py. Change roles and assignments through those functions so
 the validity rules of the standard hold.
 """
 
+import hashlib
 import secrets
 from datetime import timedelta
 
@@ -242,6 +243,78 @@ auditlog.register(Role, m2m_fields={"permissions"})
 # m2m_fields: every AssignUser / DeassignUser lands in the audit log.
 auditlog.register(Membership, m2m_fields={"roles"})
 auditlog.register(Invitation, exclude_fields=["token"])
+
+
+class OrgApiKey(BaseModel):
+    """Org-scoped Bearer API key for non-browser callers (CLIs, services)."""
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="api_keys"
+    )
+    role = models.ForeignKey(
+        Role, on_delete=models.PROTECT, related_name="api_keys"
+    )
+    name = models.CharField(max_length=100)
+    prefix = models.CharField(max_length=16, db_index=True)
+    key_hash = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="issued_api_keys",
+    )
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} ({self.prefix}…)"
+
+    @classmethod
+    def issue(cls, *, organization, role, name, created_by=None, expires_at=None):
+        """Create an OrgApiKey and return `(instance, raw_token)` once."""
+        raw = f"lyn_{secrets.token_urlsafe(32)}"
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        obj = cls.objects.create(
+            organization=organization,
+            role=role,
+            name=name,
+            prefix=raw[:12],
+            key_hash=digest,
+            created_by=created_by,
+            expires_at=expires_at,
+        )
+        return obj, raw
+
+    @classmethod
+    def authenticate(cls, raw_token: str):
+        """Return active OrgApiKey for `raw_token`, or None if invalid/revoked/expired."""
+        if not raw_token or not raw_token.startswith("lyn_"):
+            return None
+        digest = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        key = (
+            cls.objects.select_related("organization", "role")
+            .filter(key_hash=digest, revoked_at__isnull=True)
+            .first()
+        )
+        if key is None:
+            return None
+        if key.expires_at is not None and key.expires_at <= timezone.now():
+            return None
+        return key
+
+    def revoke(self):
+        """Revoke this key immediately."""
+        if self.revoked_at is None:
+            self.revoked_at = timezone.now()
+            self.save(update_fields=["revoked_at", "updated_at"])
+
+
+auditlog.register(OrgApiKey, exclude_fields=["key_hash"])
 
 
 def release_user(user):
