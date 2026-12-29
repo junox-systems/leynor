@@ -22,7 +22,11 @@ class ApiKeyForm(forms.Form):
 
     def __init__(self, *args, roles=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["role"].queryset = roles if roles is not None else Role.objects.none()
+        self.fields["role"].queryset = (
+            Role.objects.filter(pk__in=[r.pk for r in roles]).order_by("name")
+            if roles is not None
+            else Role.objects.none()
+        )
 
     def clean_name(self):
         return self.cleaned_data["name"].strip()
