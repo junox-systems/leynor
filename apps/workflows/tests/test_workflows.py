@@ -267,3 +267,31 @@ class AICreatorTests(TestCase):
         assert draft.graph is not None
         assert isinstance(draft.graph, WorkflowGraph)
         assert draft.graph.nodes[0].kind == "sandbox"
+
+    def test_creator_chat_unpacks_llm_tuple_when_model_is_none(self):
+        from unittest.mock import patch
+
+        from pydantic_ai.messages import ModelResponse, ToolCallPart
+        from pydantic_ai.models.function import FunctionModel
+
+        def responder(messages, info):
+            tool_name = info.output_tools[0].name
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name=tool_name,
+                        args={"reply": "Clarify?", "graph": None},
+                    )
+                ]
+            )
+
+        with patch(
+            "apps.workflows.creator.llm",
+            return_value=(FunctionModel(responder), {"temperature": 0.2}),
+        ) as mock_llm:
+            draft = services.chat_draft_workflow(
+                [{"role": "user", "content": "Build a flow"}]
+            )
+        mock_llm.assert_called_once_with("workflow.create")
+        assert draft.reply == "Clarify?"
+        assert draft.graph is None

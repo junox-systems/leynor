@@ -60,11 +60,15 @@ def generate_workflow_draft(
     model: Any = None,
 ) -> WorkflowDraft:
     """Run one turn of the Workflow Creator chat with Pydantic self-correction."""
-    resolved_model = model if model is not None else llm(WORKFLOW_CREATOR_PURPOSE)
+    if model is None:
+        resolved_model, model_settings = llm(WORKFLOW_CREATOR_PURPOSE)
+    else:
+        resolved_model, model_settings = model, None
     agent: Agent[None, WorkflowDraft] = Agent(
         resolved_model,
         output_type=WorkflowDraft,
         system_prompt=_SYSTEM_PROMPT,
+        model_settings=model_settings,
         retries=3,
     )
 
