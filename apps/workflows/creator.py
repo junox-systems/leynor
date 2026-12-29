@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -25,8 +26,12 @@ Rules:
 - Bind data explicitly via `input_bindings` using `input.<field>` or `steps.<ancestor>.output.<field>`.
 - For `sandbox` blocks, remember Monty runs a safe Python subset (no network/FS/pip); bound inputs
   appear as top-level variables plus `workflow_input`.
-- If requirements are still ambiguous, set `graph` to null and ask one focused clarifying question in `reply`.
+- Always produce a best-effort runnable `graph` from the user's description using reasonable defaults.
+  Only set `graph` to null if the user has not described any workflow action at all.
+- Keep `reply` concise plain text (no special tags or internal reasoning).
 """
+
+_CONTROL_TAG_RE = re.compile(r"<\|[^|]+\|>")
 
 
 def _build_prompt(
@@ -83,4 +88,10 @@ def generate_workflow_draft(
 
     prompt = _build_prompt(messages, current_graph)
     result = asyncio.run(agent.run(prompt))
-    return result.output
+    draft = result.output
+    cleaned_reply = _CONTROL_TAG_RE.sub("", draft.reply).strip()
+    if cleaned_reply != draft.reply:
+        draft = draft.model_copy(
+            update={"reply": cleaned_reply or "Updated workflow draft."}
+        )
+    return draft

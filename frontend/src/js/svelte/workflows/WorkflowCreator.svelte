@@ -72,7 +72,17 @@
   let messages = $state([]);
   let chatInput = $state("");
   let chatBusy = $state(false);
+  let desktopChatEl = $state(null);
+  let mobileChatEl = $state(null);
   let saveBusy = $state(false);
+
+  $effect(() => {
+    void messages.length;
+    requestAnimationFrame(() => {
+      if (desktopChatEl) desktopChatEl.scrollTop = desktopChatEl.scrollHeight;
+      if (mobileChatEl) mobileChatEl.scrollTop = mobileChatEl.scrollHeight;
+    });
+  });
   let runBusy = $state(false);
   let errorMsg = $state("");
   let statusMsg = $state("");
@@ -456,12 +466,16 @@
         errorMsg = data?.detail?.[0]?.msg ?? data?.error ?? "Chat request failed.";
         return;
       }
-      messages = [...nextMessages, { role: "assistant", content: data.reply }];
+      const replyText = (data.reply || "").trim() || (data.graph ? "Updated workflow draft." : "No reply returned.");
+      messages = [...nextMessages, { role: "assistant", content: replyText }];
       if (data.suggested_name && !name) name = data.suggested_name;
       if (data.suggested_description && !description) description = data.suggested_description;
       if (data.graph) {
         applyGraph(data.graph, { resetPositions: true });
         statusMsg = "Updated workflow draft from AI Creator (Undo available).";
+      } else {
+        showChat = true;
+        statusMsg = "AI Creator replied in chat (no graph changes).";
       }
     } catch (err) {
       errorMsg = String(err);
@@ -791,7 +805,10 @@
         {#if showChat}
           <div class="space-y-2">
             {#if messages.length}
-              <div class="max-h-36 space-y-1.5 overflow-y-auto rounded-md border p-2 text-xs">
+              <div
+                bind:this={desktopChatEl}
+                class="max-h-36 space-y-1.5 overflow-y-auto rounded-md border p-2 text-xs"
+              >
                 {#each messages as msg}
                   <div>
                     <span class="font-semibold uppercase">{msg.role}:</span>
@@ -926,7 +943,10 @@
     {#if mobileTab === "chat"}
       <div class="flex flex-1 flex-col gap-3 overflow-y-auto p-3 lg:hidden">
         {#if messages.length}
-          <div class="flex-1 space-y-2 overflow-y-auto rounded-md border p-3 text-sm">
+          <div
+            bind:this={mobileChatEl}
+            class="flex-1 space-y-2 overflow-y-auto rounded-md border p-3 text-sm"
+          >
             {#each messages as msg}
               <div>
                 <span class="text-xs font-semibold uppercase">{msg.role}:</span>

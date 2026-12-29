@@ -280,7 +280,7 @@ class AICreatorTests(TestCase):
                 parts=[
                     ToolCallPart(
                         tool_name=tool_name,
-                        args={"reply": "Clarify?", "graph": None},
+                        args={"reply": "<|message_model|><|content_thinking|>Clarify?", "graph": None},
                     )
                 ]
             )
