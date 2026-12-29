@@ -61,7 +61,7 @@ class OrgApiKeySyncAuth(SyncAuth):
     ) -> Self | None:
         header = controller.request.headers.get("Authorization", "")
         scheme, _, token = header.partition(" ")
-        if scheme != "Bearer" or not token.strip():
+        if scheme.lower() != "bearer" or not token.strip():
             return None
 
         api_key = OrgApiKey.authenticate(token.strip())

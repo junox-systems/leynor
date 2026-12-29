@@ -1,3 +1,4 @@
+from datetime import timedelta
 import uuid
 
 from allauth.account.decorators import reauthentication_required
@@ -7,6 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 from django_q.tasks import async_task
 
@@ -106,7 +108,7 @@ def org_detail(request, pk):
         if can_manage_keys
         else []
     )
-    return render(
+    response = render(
         request,
         "orgs/detail.html",
         {
@@ -126,6 +128,9 @@ def org_detail(request, pk):
             "form": form,
         },
     )
+    if new_api_key is not None:
+        response["Cache-Control"] = "no-store"
+    return response
 
 
 @login_required
@@ -248,11 +253,14 @@ def api_key_issue(request, pk):
     role = form.cleaned_data["role"]
     if not rbac.can_administer_role(request, role):
         raise PermissionDenied
+    days = form.cleaned_data.get("expires_in")
+    expires_at = timezone.now() + timedelta(days=days) if days else None
     key, raw = OrgApiKey.issue(
         organization=org,
         role=role,
         name=form.cleaned_data["name"],
         created_by=request.user,
+        expires_at=expires_at,
     )
     request.session["new_api_key"] = {
         "org_id": str(org.pk),

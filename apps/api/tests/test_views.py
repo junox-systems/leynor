@@ -5,14 +5,30 @@ from apps.users.models import User
 
 
 class OpenAPIDocsTests(TestCase):
-    def test_schema_lists_api_routes(self):
+    def test_schema_requires_staff_and_lists_api_routes(self):
+        self.assertEqual(self.client.get(reverse("openapi")).status_code, 302)
+        staff = User.objects.create_user(
+            email="docs-staff@example.com",
+            username="docsstaff",
+            password="pw",
+            is_staff=True,
+        )
+        self.client.force_login(staff)
         response = self.client.get(reverse("openapi"))
         self.assertEqual(response.status_code, 200)
         paths = response.json()["paths"]
         self.assertIn("/api/v1/users/", paths)
         self.assertIn("/api/v1/dashboard/activity/", paths)
 
-    def test_swagger_ui_renders(self):
+    def test_swagger_ui_renders_for_staff(self):
+        self.assertEqual(self.client.get(reverse("swagger")).status_code, 302)
+        staff = User.objects.create_user(
+            email="swagger-staff@example.com",
+            username="swaggerstaff",
+            password="pw",
+            is_staff=True,
+        )
+        self.client.force_login(staff)
         self.assertEqual(self.client.get(reverse("swagger")).status_code, 200)
 
 

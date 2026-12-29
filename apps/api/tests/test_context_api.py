@@ -55,6 +55,14 @@ def _bearer(token: str) -> dict[str, str]:
 
 @pytest.mark.django_db
 def test_openapi_lists_context_routes_and_bearer_scheme(client):
+    assert client.get(reverse("openapi")).status_code == 302
+    staff = User.objects.create_user(
+        email="ctx-docs-staff@example.com",
+        username="ctxdocsstaff",
+        password="pw",
+        is_staff=True,
+    )
+    client.force_login(staff)
     res = client.get(reverse("openapi"))
     assert res.status_code == 200
     spec = res.json()
@@ -80,6 +88,7 @@ def test_bearer_key_lifecycle_revoked_and_expired(client, api_env):
     key.expires_at = None
     key.save(update_fields=["expires_at"])
     assert client.get(url, **_bearer(raw)).status_code == 200
+    assert client.get(url, HTTP_AUTHORIZATION=f"bearer {raw}").status_code == 200
 
     key.revoke()
     assert client.get(url, **_bearer(raw)).status_code == 401

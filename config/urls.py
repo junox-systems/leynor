@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.admin.views.decorators import staff_member_required
 from django.urls import include, path, re_path
 from django.views.static import serve
 
@@ -41,12 +42,12 @@ urlpatterns = [
     # OpenAPI docs
     path(
         "docs/openapi.json",
-        OpenAPIJsonView.as_view(schema=schema),
+        staff_member_required(OpenAPIJsonView.as_view(schema=schema)),
         name="openapi",
     ),
     path(
         "docs/swagger/",
-        SwaggerView.as_view(schema=schema),
+        staff_member_required(SwaggerView.as_view(schema=schema)),
         name="swagger",
     ),
 ]

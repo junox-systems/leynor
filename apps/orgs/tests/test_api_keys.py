@@ -38,11 +38,13 @@ class OrgApiKeyUITests(TestCase):
         issue_url = reverse("org_api_key_issue", args=[self.org.pk])
         res = self.client.post(
             issue_url,
-            {"name": "Deploy CLI", "role": str(self.member_role.pk)},
+            {"name": "Deploy CLI", "role": str(self.member_role.pk), "expires_in": "90"},
             follow=True,
         )
         assert res.status_code == 200
+        assert res.headers.get("Cache-Control") == "no-store"
         key = OrgApiKey.objects.get(organization=self.org, name="Deploy CLI")
+        assert key.expires_at is not None
         raw = res.context["new_api_key"]["token"]
         assert raw.startswith("lyn_")
         assert raw.encode() in res.content
