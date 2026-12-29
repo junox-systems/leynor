@@ -18,6 +18,13 @@ def creator_payload(workflow: Workflow | None = None) -> dict[str, Any]:
             "chat": reverse("api-workflow-chat"),
             "save": reverse("api-workflow-list"),
             "index": reverse("workflows"),
+            "run_start_template": reverse(
+                "api-workflow-run-start", kwargs={"slug": "__SLUG__"}
+            ),
+            "run_detail_template": reverse(
+                "workflow_run_detail",
+                kwargs={"run_id": "00000000-0000-0000-0000-000000000000"},
+            ),
         },
     }
 
